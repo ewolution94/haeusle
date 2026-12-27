@@ -1,4 +1,4 @@
-# Häusle (working name)
+# Häusle
 
 The regular duties around the house, in a little 3D terraced house that shows them: the nappy bin smells, the
 panes fog up, the lorry comes for the bins. Tap a thing and it gets done. For one household, phone first, on
