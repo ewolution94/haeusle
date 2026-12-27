@@ -1,0 +1,57 @@
+/* Folio's shared tokens (vendor/ewo), then Häusle's own: a sky for a page, and cards on it. */
+@import '../vendor/ewo/tokens/index.css';
+@import '../vendor/ewo/tokens/projects.css';
+@import '../vendor/ewo/tokens/base.css';
+@import '@fontsource-variable/gabarito/index.css';
+
+/* The sky's colours come from the house's clock (src/house/sky.ts) and glide into each other. */
+@property --sky-top { syntax: '<color>'; inherits: true; initial-value: #4fb4f2; }
+@property --sky-mid { syntax: '<color>'; inherits: true; initial-value: #97d7f7; }
+@property --sky-low { syntax: '<color>'; inherits: true; initial-value: #def3f3; }
+
+:root {
+  --ewo-accent: light-dark(#b4430a, #ffa468);
+  --ewo-accent-2: light-dark(#1c5fa8, #7fc4ff);
+  --ewo-accent-ink: light-dark(#ffffff, #1a0f08);
+  --ewo-sans: 'Gabarito Variable', system-ui, sans-serif;
+  --page-w: 1240px;
+  --gutter: max(1rem, env(safe-area-inset-left), env(safe-area-inset-right));
+  --side: max(var(--gutter), (100% - var(--page-w)) / 2);
+  --sky-ink: #0c2440;
+  --go: #ff7a2f;
+  --go-ink: #1f0d02;
+  --card: light-dark(#ffffff, #1c2030);
+  --spring: cubic-bezier(0.3, 1.7, 0.5, 1);
+  transition: --sky-top 1.2s, --sky-mid 1.2s, --sky-low 1.2s;
+}
+:where(button, a, label, summary, input, select, textarea, [role='button'], [role='radio']) { touch-action: manipulation; }
+html { background: var(--sky-top); overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+/* The page is one screen: the house fills it, and nothing scrolls but the cards. */
+body {
+  position: fixed; inset: 0; overflow: hidden; margin: 0; overscroll-behavior: none;
+  background: linear-gradient(var(--sky-top) 6px, var(--sky-mid) 42%, var(--sky-low) 74%);
+  color: var(--ewo-fg); font-family: var(--ewo-sans);
+}
+button { font: inherit; color: inherit; cursor: pointer; }
+h1, h2, h3, p { margin: 0; }
+.label { font-size: 0.95rem; font-weight: 700; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* A thing's sign: dark ink on its own colour. */
+.sign { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 15px; background: var(--c); color: #16182b; }
+.sign.small { width: 36px; height: 36px; border-radius: 12px; }
+
+/* Round buttons and pills over the sky. */
+.float {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 44px; padding: 0 1rem; border: 0; border-radius: 99px;
+  background: var(--card); color: var(--ewo-fg); font-weight: 600; font-size: 0.95rem; white-space: nowrap; box-shadow: 0 2px 0 rgb(12 24 60 / 0.14), 0 8px 22px -10px rgb(12 24 60 / 0.5);
+}
+.float.round, ewo-settings-button::part(button) { width: 44px; height: 44px; padding: 0; }
+ewo-settings-button::part(button) { border: 0; border-radius: 99px; background: var(--card); color: var(--ewo-fg); box-shadow: 0 2px 0 rgb(12 24 60 / 0.14), 0 8px 22px -10px rgb(12 24 60 / 0.5); }
+@media (hover: hover) and (pointer: fine) { .float:hover, ewo-settings-button::part(button):hover { background: light-dark(#fff4ea, #2a3046); } }
+@media (hover: none) { button[data-pressed] { opacity: 0.72; } }
+:focus-visible { outline: 3px solid var(--ewo-accent-2); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; } }
+
+/* Above the cards, not on them. */
+ewo-toaster { bottom: var(--toast, 20px); }

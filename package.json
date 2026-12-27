@@ -1,0 +1,31 @@
+{
+  "name": "haeusle",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Häusle: the regular duties around the house, in a little 3D house that shows them. Everything stays on the device.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "start": "node server/server.mjs",
+    "check": "svelte-check --tsconfig ./tsconfig.json --threshold warning --fail-on-warnings",
+    "test": "node --test tests/*.test.mjs",
+    "test:e2e": "node --test tests/e2e/house.mjs"
+  },
+  "devDependencies": {
+    "@fontsource-variable/gabarito": "^6.0.0",
+    "@lucide/svelte": "^1.96.0",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@tsconfig/svelte": "^5.0.9",
+    "@types/three": "^0.188.0",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
+    "three": "^0.188.0",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.6"
+  }
+}

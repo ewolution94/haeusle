@@ -1,0 +1,520 @@
+// The house on the screen: light, camera, fingers, and the loop. The page tells it how the duties stand
+// (show), what to act out (play, stop) and where the page's own panels are (frame); it answers taps.
+import * as THREE from 'three';
+import type { PropId, TreasureId } from '../lib/duties.ts';
+import { Bits, box, bake, ball, clamp, ease, group, mix, Motion, put } from './kit.ts';
+import { cat } from './cat.ts';
+import { Noise, type Sound } from './noise.ts';
+import { rooms } from './rooms.ts';
+import { CHIMNEY, RIDGE, shell } from './shell.ts';
+import { light, season } from './sky.ts';
+import { board, things, type Look, type Stage, type Thing } from './things.ts';
+import { treasures } from './treasures.ts';
+
+/** A thing of the house, or one of the pinboard's notes. */
+export type Slot = PropId | `note:${number}`;
+export type Pick = { slot: Slot } | { gift: true } | { house: true } | { nothing: true };
+export type Daylight = 'real' | 'day' | 'night';
+type Insets = { top: number; right: number; bottom: number; left: number };
+
+const TALL = 9.7;
+const WIDE = 6.3;
+const FOV = 24;
+const HOME = { yaw: 0.3, pitch: 0.17, at: new THREE.Vector3(0, 4.35, 0) };
+
+export class World {
+  readonly motion = new Motion();
+  readonly noise = new Noise();
+  onpick: (p: Pick) => void = () => {};
+  /** The sky's colours, for the page behind the canvas and the words on it. */
+  onsky: (s: { top: string; mid: string; low: string; ink: string; night: number }) => void = () => {};
+  /** The front has opened or shut. */
+  isOpen = false;
+
+  #gl: THREE.WebGLRenderer;
+  #scene = new THREE.Scene();
+  #cam = new THREE.PerspectiveCamera(FOV, 1, 1, 160);
+  #sun = new THREE.DirectionalLight('#fff', 3);
+  #air = new THREE.HemisphereLight('#fff', '#fff', 1.3);
+  /** From the front, without a shadow: the back of the rooms wants to be seen. */
+  #fill = new THREE.DirectionalLight('#fff', 0.5);
+  #lamps: THREE.PointLight[] = [];
+  #house;
+  #rooms;
+  #things = new Map<Slot, Thing>();
+  #board;
+  #cat;
+  #treasures;
+  #stage: Stage;
+  #bits: Bits[];
+  #weather: THREE.Points;
+  #clouds: THREE.Object3D[] = [];
+  #disc: THREE.Mesh;
+  #used = new Set<Slot>();
+  #bubbles = new Map<Slot, HTMLElement>();
+  #gift: HTMLElement | undefined;
+  #size = { w: 1, h: 1 };
+  #insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
+  #pose = { yaw: 0.95, pitch: 0.1, near: 1.5, at: new THREE.Vector3(0, 4.35, 0) };
+  #want = { yaw: HOME.yaw, pitch: HOME.pitch, near: 1, at: HOME.at.clone() };
+  #zoomed = false;
+  #front = 0;
+  #light: Daylight = 'real';
+  #calm = false;
+  #paused = false;
+  #frame = 0;
+  #last = 0;
+  #count = 0;
+  #busy = 0;
+  #smoke = 0;
+  #night = 0;
+  #lit = 0;
+  #watch: ResizeObserver;
+  #ends = new AbortController();
+
+  constructor(readonly canvas: HTMLCanvasElement, options: { still: boolean }) {
+    this.motion.still = options.still;
+    const gl = (this.#gl = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' }));
+    gl.setPixelRatio(Math.min(devicePixelRatio, 2));
+    gl.shadowMap.enabled = true;
+    gl.shadowMap.type = THREE.PCFShadowMap;
+    gl.shadowMap.autoUpdate = false;
+    gl.toneMapping = THREE.NeutralToneMapping;
+    gl.toneMappingExposure = 1.02;
+    this.#scene.fog = new THREE.Fog('#def3f3', 44, 105);
+
+    const now = season(Date.now());
+    const phone = Math.min(screen.width, screen.height) < 600;
+    const street = group(this.#scene);
+    this.#house = shell(this.#scene, now, phone ? 3 : 7);
+    const { home } = this.#house;
+    this.#rooms = rooms(home);
+
+    const sun = this.#sun;
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.radius = 5;
+    sun.shadow.bias = -0.0006;
+    sun.shadow.normalBias = 0.03;
+    const c = sun.shadow.camera;
+    (c.left = -11), (c.right = 11), (c.top = 10), (c.bottom = -8), (c.near = 2), (c.far = 40);
+    sun.target.position.set(0, 3.2, 0);
+    this.#fill.position.set(2.5, 5, 14);
+    this.#fill.target.position.set(0, 3, 0);
+    this.#scene.add(sun, sun.target, this.#air, this.#fill, this.#fill.target);
+    for (const y of [1.75, 4.2, 6.3]) {
+      const l = new THREE.PointLight('#ffc27a', 0, 9, 1.1);
+      put(l, 0, y, 2.7, home);
+      this.#lamps.push(l);
+    }
+
+    const paper = new Bits(box(0.1, 0.1, 0.03, '#fff', { r: 0.01 }).geometry, new THREE.MeshStandardMaterial({ roughness: 0.7, side: THREE.DoubleSide }), 320);
+    const foam = new Bits(new THREE.SphereGeometry(0.09, 10, 8), new THREE.MeshStandardMaterial({ roughness: 0.4, transparent: true, opacity: 0.8 }), 160);
+    this.#bits = [paper, foam];
+    this.#scene.add(paper.mesh, foam.mesh);
+    const stage: Stage = (this.#stage = { home, street, motion: this.motion, bits: paper, foam, noise: this.noise, season: () => season(Date.now()) });
+    for (const t of things(stage)) this.#things.set(t.id, t);
+    this.#board = board(stage);
+    this.#board.things.forEach((t, i) => this.#things.set(`note:${i}`, t));
+    this.#cat = cat(stage);
+    this.#treasures = treasures(stage);
+    this.#weather = this.#makeWeather(now);
+    this.#makeClouds();
+    this.#disc = new THREE.Mesh(new THREE.SphereGeometry(1.5, 28, 18), new THREE.MeshBasicMaterial({ color: '#fff3b8', fog: false }));
+    this.#scene.add(this.#disc);
+
+    this.#house.front.set(0);
+    this.#watch = new ResizeObserver(() => this.#resize());
+    this.#watch.observe(canvas.parentElement!);
+    this.#resize();
+    this.#fingers();
+    document.addEventListener('visibilitychange', () => this.#run(), { signal: this.#ends.signal });
+    this.daylight('real');
+    this.#run();
+  }
+
+  destroy() {
+    cancelAnimationFrame(this.#frame);
+    this.#frame = 0;
+    this.#paused = true;
+    this.#ends.abort();
+    this.#watch.disconnect();
+    this.#gl.dispose();
+  }
+
+  // ── What the page says ────────────────────────────────────────────────────────────────────────────
+  /** How every duty stands. A thing without one is only furniture; bins without one aren't there. */
+  show(looks: Map<Slot, Look>) {
+    this.#used = new Set(looks.keys());
+    for (const [slot, t] of this.#things) {
+      const look = looks.get(slot);
+      if (slot.startsWith('note:')) this.#board.pads[Number(slot.slice(5))].set(look);
+      else {
+        if (slot.startsWith('bin-')) t.root.visible = !!look;
+        t.set(look ?? { level: 0, due: false, running: false });
+      }
+    }
+    this.#dirty();
+  }
+  treasure(shown: TreasureId[], waiting: boolean) {
+    this.#treasures.show(shown);
+    this.#treasures.waiting(waiting);
+  }
+  bubble(slot: Slot, el: HTMLElement | null) {
+    if (el) this.#bubbles.set(slot, el);
+    else this.#bubbles.delete(slot);
+  }
+  giftBubble(el: HTMLElement | null) {
+    this.#gift = el ?? undefined;
+  }
+  frame(insets: Insets) {
+    this.#insets = insets;
+    this.#lens();
+  }
+  set calm(v: boolean) {
+    this.#calm = v;
+    this.#weather.visible = !v;
+  }
+  set paused(v: boolean) {
+    if (v === this.#paused) return;
+    this.#paused = v;
+    this.#run();
+  }
+  facade(colour: string, number: string) {
+    this.#house.front.colour(colour);
+    this.#house.front.number(number);
+    this.#dirty();
+  }
+  daylight(mode: Daylight) {
+    this.#light = mode;
+    const l = light(Date.now(), mode);
+    this.#sun.color.set(l.sun);
+    this.#sun.intensity = l.power;
+    this.#sun.position.copy(l.sunAt);
+    this.#air.color.set(l.sky);
+    this.#air.groundColor.set(l.ground);
+    this.#air.intensity = l.fill * 1.25;
+    this.#scene.fog!.color.set(l.low);
+    this.#fill.color.set(l.sky);
+    this.#fill.intensity = mix(1.5, 1.05, l.lamps);
+    this.#lit = l.lamps;
+    this.#glow();
+    this.#rooms.night(l.lamps);
+    this.#house.night(l.lamps);
+    this.#night = l.night;
+    const disc = this.#disc.material as THREE.MeshBasicMaterial;
+    disc.color.set(l.height > 0 ? '#fff3b8' : '#f4f1ff');
+    // Up in the sky over the roofs, beside the chimney: always somewhere the phone can see it.
+    this.#disc.position.set(l.height > 0 ? mix(-7, 7, clamp(l.day)) : 3.6, l.height > 0 ? 9 + l.height * 6 : 12.6, -24);
+    this.#disc.scale.setScalar(l.height > 0 ? 1 : 0.8);
+    this.onsky({ top: l.top, mid: l.mid, low: l.low, ink: l.ink, night: l.night });
+    this.#dirty();
+  }
+  /** The rooms' lamps, which light the street only once the front is open. */
+  #glow() {
+    for (const p of this.#lamps) p.intensity = this.#lit * mix(0, 5, this.#front);
+  }
+  sound(name: Sound) {
+    this.noise.play(name);
+  }
+
+  async open(yes: boolean) {
+    if (this.isOpen === yes) return;
+    this.isOpen = yes;
+    this.noise.play('creak');
+    const from = this.#front;
+    const to = yes ? 1 : 0;
+    await this.motion.run(1.7, (t) => {
+      if (this.isOpen !== yes) return;
+      this.#house.front.set((this.#front = mix(from, to, t)));
+      this.#glow();
+    }, ease.io);
+    if (this.isOpen !== yes) return;
+    if (!yes) this.noise.play('thud');
+  }
+  /** Goes near a thing; without one, back to where all of it can be seen. */
+  look(slot?: Slot) {
+    const t = slot && this.#things.get(slot);
+    this.#zoomed = !!t;
+    if (t) Object.assign(this.#want, { at: t.focus.clone(), near: t.near, yaw: 0.14, pitch: 0.15 });
+    else Object.assign(this.#want, { at: HOME.at.clone(), near: 1, yaw: HOME.yaw, pitch: HOME.pitch });
+    this.#dirty();
+  }
+  /** The page hears when the view goes near or back out. */
+  onzoom: (near: boolean) => void = () => {};
+  get zoomed() {
+    return this.#zoomed;
+  }
+  async play(slot: Slot) {
+    const t = this.#things.get(slot);
+    if (!t) return;
+    if (!this.isOpen && !slot.startsWith('bin-')) await this.open(true);
+    this.look(slot);
+    await this.motion.wait(0.45);
+    this.#cat.look(t.anchor.y);
+    await t.play();
+  }
+  async stop(slot: Slot) {
+    await this.#things.get(slot)?.stop?.();
+  }
+  async openGift(id: TreasureId) {
+    this.#want.at.set(0.9, 1.9, 2.9);
+    this.#want.near = 0.55;
+    this.#want.yaw = 0.05;
+    this.#zoomed = true;
+    await this.motion.wait(0.5);
+    const p = this.#treasures.open(id);
+    await this.motion.wait(0.9);
+    this.look();
+    await p;
+  }
+  /** All done: the house is pleased. */
+  async cheer() {
+    const { home } = this.#house;
+    this.noise.play('tada');
+    const colours = ['#ff5d8f', '#ffd23f', '#5de0ff', '#8dff7a', '#ffffff', '#c08cff'];
+    for (let i = 0; i < 4; i++) {
+      this.#stage.bits.burst({ at: CHIMNEY.clone().add(new THREE.Vector3(0, 0.3, 0.2)), n: 46, colours, speed: 5.2, dir: [0.35, 1.1, 0.5], spread: 0.55, pull: 4.4, life: 2.6, size: 1.25 });
+      void this.motion.run(0.42, (t) => {
+        const q = Math.sin(t * Math.PI * 2) * 0.035 * (1 - i * 0.2);
+        home.scale.set(1 - q * 0.6, 1 + q, 1);
+        home.position.y = Math.max(0, Math.sin(t * Math.PI)) * 0.16 * (1 - i * 0.25);
+      }, ease.line).then(() => (home.scale.set(1, 1, 1), (home.position.y = 0)));
+      await this.motion.wait(0.46);
+    }
+  }
+
+  // ── The picture ───────────────────────────────────────────────────────────────────────────────────
+  #makeWeather(now: string) {
+    const n = 420;
+    const p = new Float32Array(n * 3);
+    const r = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      p.set([(Math.random() - 0.5) * 34, Math.random() * 15, -9 + Math.random() * 19], i * 3);
+      r[i] = Math.random();
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    g.setAttribute('r', new THREE.BufferAttribute(r, 1));
+    const look = { winter: ['#ffffff', 0.55, 0.075, 1], spring: ['#ffb3cf', 0.5, 0.085, 0.3], summer: ['#fff27a', -0.05, 0.075, 0.22], autumn: ['#ee8a33', 0.75, 0.12, 0.35] }[now] as [string, number, number, number];
+    const m = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false,
+      uniforms: { t: { value: 0 }, colour: { value: new THREE.Color(look[0]) }, fall: { value: look[1] }, size: { value: look[2] }, some: { value: look[3] }, scale: { value: 1 }, glow: { value: now === 'summer' ? 1 : 0 }, night: { value: 0 } },
+      // Nothing falls through the roofs: the row of houses is left out.
+      vertexShader: `attribute float r; uniform float t, fall, size, scale, some, glow, night; varying float a;
+        void main() { vec3 p = position; float v = fall * (0.6 + r);
+          p.y = mod(p.y - t * v, 15.0); p.x += sin(t * (0.5 + r) + r * 40.0) * 0.6; p.z += cos(t * 0.4 + r * 25.0) * 0.4;
+          float roof = 7.9 - max(0.0, abs(p.z) - 0.2) * 0.95;
+          a = (r < some ? 1.0 : 0.0) * (abs(p.z) < 2.3 && p.y < roof ? 0.0 : 1.0) * smoothstep(0.0, 0.5, p.y) * smoothstep(15.0, 13.5, p.y);
+          if (glow > 0.5) { p.y = mod(position.y, 3.0) + sin(t + r * 60.0) * 0.4 + 0.5; a *= night * max(0.0, sin(t * 1.7 + r * 90.0)); }
+          vec4 q = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * q; gl_PointSize = a > 0.0 ? size * (0.6 + r * 0.8) * scale / -q.z : 0.0; }`,
+      fragmentShader: `uniform vec3 colour; varying float a; void main() { float d = length(gl_PointCoord - 0.5); if (d > 0.5 || a < 0.01) discard; gl_FragColor = vec4(colour, a * smoothstep(0.5, 0.3, d) * 0.95); }`,
+    });
+    const w = new THREE.Points(g, m);
+    w.frustumCulled = false;
+    this.#scene.add(w);
+    return w;
+  }
+  #makeClouds() {
+    const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, transparent: true, opacity: 0.92, fog: false });
+    for (const [x, y, z, s] of [[-5, 12.6, -18, 1.1], [4.5, 11.2, -20, 1.3], [16, 12.5, -20, 1.6], [-18, 11.4, -21, 1.7], [29, 11, -22, 1.4], [-31, 12.4, -22, 1.5]] as const) {
+      const g = group(this.#scene, x, y, z);
+      for (const [a, b, r] of [[0, 0, 0.8], [0.9, -0.12, 0.58], [-0.9, -0.15, 0.62], [0.4, 0.38, 0.55], [-1.5, -0.3, 0.36], [1.5, -0.3, 0.36]] as const) put(ball(r, '#fff'), a, b, 0, g);
+      const one = bake(g)!;
+      one.material = m;
+      one.castShadow = one.receiveShadow = false;
+      g.scale.set(s, s * 0.8, s * 0.6);
+      g.userData.x = x;
+      this.#clouds.push(g);
+    }
+  }
+  #resize() {
+    const box = this.canvas.parentElement!.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    this.#size = { w: Math.round(box.width), h: Math.round(box.height) };
+    this.#gl.setSize(this.#size.w, this.#size.h, false);
+    this.#cam.aspect = this.#size.w / this.#size.h;
+    this.#lens();
+    this.#draw();
+  }
+  /** The middle of what's free of panels is the middle of the picture. */
+  #lens() {
+    const { w, h } = this.#size;
+    const i = this.#insets;
+    this.#cam.setViewOffset(w, h, (i.right - i.left) / 2, (i.bottom - i.top) / 2, w, h);
+    (this.#weather.material as THREE.ShaderMaterial).uniforms.scale.value = (h * this.#gl.getPixelRatio()) / (2 * Math.tan((FOV * Math.PI) / 360));
+    this.#dirty();
+  }
+  #dirty() {
+    this.#busy = 0.4;
+  }
+  #place(dt: number) {
+    const p = this.#pose, q = this.#want;
+    const k = this.motion.still ? 1 : 1 - Math.exp(-dt * 4.6);
+    p.yaw += (q.yaw - p.yaw) * k;
+    p.pitch += (q.pitch - p.pitch) * k;
+    p.near += (q.near - p.near) * k;
+    p.at.lerp(q.at, k);
+    const { w, h } = this.#size;
+    const i = this.#insets;
+    const half = Math.tan((FOV * Math.PI) / 360);
+    const freeH = Math.max(120, h - i.top - i.bottom) / h;
+    const freeW = Math.max(120, w - i.left - i.right) / w;
+    const far = Math.max(TALL / (2 * half * freeH), WIDE / (2 * half * this.#cam.aspect * freeW)) * p.near + 1.8;
+    this.#cam.position.set(p.at.x + Math.sin(p.yaw) * Math.cos(p.pitch) * far, p.at.y + Math.sin(p.pitch) * far, p.at.z + Math.cos(p.yaw) * Math.cos(p.pitch) * far);
+    this.#cam.lookAt(p.at);
+    return Math.abs(q.yaw - p.yaw) + Math.abs(q.pitch - p.pitch) + Math.abs(q.near - p.near) + q.at.distanceTo(p.at) > 0.004;
+  }
+  #v = new THREE.Vector3();
+  #pin(el: HTMLElement, at: THREE.Vector3, shown: boolean) {
+    const p = this.#house.home.localToWorld(this.#v.copy(at)).project(this.#cam);
+    const { w, h } = this.#size;
+    const x = ((p.x + 1) / 2) * w;
+    const y = ((1 - p.y) / 2) * h;
+    const seen = shown && p.z < 1 && x > -20 && x < w + 20 && y > this.#insets.top - 10 && y < h - this.#insets.bottom + 6;
+    el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    el.toggleAttribute('data-off', !seen);
+  }
+  #run() {
+    cancelAnimationFrame(this.#frame);
+    this.#frame = 0;
+    if (document.hidden || this.#paused) return;
+    this.#last = performance.now();
+    const loop = (now: number) => {
+      this.#frame = requestAnimationFrame(loop);
+      const moving = this.motion.busy || this.#busy > 0 || !!this.#held.size;
+      // While only the snow falls, thirty pictures a second do; at rest under "calm", hardly any.
+      const gap = moving ? 0 : this.#calm || this.motion.still ? 250 : 31;
+      if (now - this.#last < gap) return;
+      const dt = Math.min(0.05, (now - this.#last) / 1000);
+      this.#last = now;
+      this.#step(dt);
+    };
+    this.#frame = requestAnimationFrame(loop);
+  }
+  #step(dt: number) {
+    this.#busy -= dt;
+    this.motion.tick(dt);
+    const t = this.motion.now;
+    if (this.#place(dt)) this.#busy = Math.max(this.#busy, 0.1);
+    const alive = !this.#calm && !this.motion.still;
+    for (const q of this.#things.values()) q.tick?.(alive ? t : 0, alive || this.motion.busy ? dt : 0);
+    if (alive) {
+      this.#cat.tick(t, dt);
+      this.#treasures.tick(t, dt);
+      this.#rooms.mobile.rotation.y = t * 0.5;
+      this.#rooms.lamps.forEach((l, i) => (l.rotation.z = Math.sin(t * 0.9 + i) * 0.025));
+      const u = (this.#weather.material as THREE.ShaderMaterial).uniforms;
+      u.t.value = t;
+      u.night.value = this.#night;
+      for (const c of this.#clouds) c.position.x = c.userData.x + Math.sin(t * 0.03 + c.userData.x) * 2.2;
+      if ((this.#smoke -= dt) < 0) {
+        this.#smoke = 0.7;
+        this.#stage.foam.burst({ at: CHIMNEY.clone().add(new THREE.Vector3(0, 0.1, 0)), n: 1, colours: ['#ffffff'], speed: 0.6, dir: [0.35, 1, 0], spread: 0.12, pull: -0.25, drag: 0.4, life: 3.4, size: 2, grow: true });
+      }
+    }
+    for (const b of this.#bits) b.tick(dt);
+    this.#draw();
+  }
+  #draw() {
+    if (this.#count++ % (this.motion.busy ? 1 : 4) === 0) this.#gl.shadowMap.needsUpdate = true;
+    this.#gl.render(this.#scene, this.#cam);
+    for (const [slot, el] of this.#bubbles) this.#pin(el, this.#things.get(slot)!.anchor, slot.startsWith('bin-') || this.#front > 0.8);
+    if (this.#gift) this.#pin(this.#gift, this.#v.set(1.05, 1.0, 2.95).clone(), true);
+  }
+
+  // ── Fingers ───────────────────────────────────────────────────────────────────────────────────────
+  #held = new Map<number, { x: number; y: number }>();
+  #fingers() {
+    const el = this.canvas;
+    const o = { signal: this.#ends.signal };
+    let far = 0;
+    let gap = 0;
+    let from = { x: 0, y: 0, at: 0 };
+    let several = false;
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button) return;
+      this.noise.wake();
+      try {
+        el.setPointerCapture(e.pointerId);
+      } catch {}
+      this.#held.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.#held.size === 1) (far = 0), (several = false), (from = { x: e.clientX, y: e.clientY, at: performance.now() });
+      else (several = true), (gap = 0);
+    }, o);
+    el.addEventListener('pointermove', (e) => {
+      const was = this.#held.get(e.pointerId);
+      if (!was) return;
+      const dx = e.clientX - was.x, dy = e.clientY - was.y;
+      this.#held.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.#held.size > 1) {
+        const [a, b] = [...this.#held.values()];
+        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (gap) this.#zoom(gap / d);
+        gap = d;
+        return;
+      }
+      far = Math.max(far, Math.hypot(e.clientX - from.x, e.clientY - from.y));
+      if (far < 7) return;
+      const k = 0.0062 * (this.#zoomed ? 0.6 : 1);
+      this.#want.yaw = clamp(this.#want.yaw - dx * k, -0.95, 0.95);
+      this.#want.pitch = clamp(this.#want.pitch + dy * k * 0.7, 0.02, 0.75);
+      // Near something, a finger also moves along it.
+      if (this.#want.near < 0.9) {
+        this.#want.at.x = clamp(this.#want.at.x - dx * 0.006 * this.#want.near, -2.6, 2.6);
+        this.#want.at.y = clamp(this.#want.at.y + dy * 0.012 * this.#want.near, 0.6, RIDGE);
+      }
+    }, o);
+    const up = (e: PointerEvent) => {
+      if (!this.#held.delete(e.pointerId)) return;
+      gap = 0;
+      this.#dirty();
+      if (e.type === 'pointercancel' || several || far >= 7 || performance.now() - from.at > 600) return;
+      this.#tap(e.clientX, e.clientY);
+    };
+    el.addEventListener('pointerup', up, o);
+    el.addEventListener('pointercancel', up, o);
+    el.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      this.#zoom(Math.exp(clamp(e.deltaY, -60, 60) * 0.0032));
+    }, { ...o, passive: false });
+  }
+  #zoom(by: number) {
+    this.#want.near = clamp(this.#want.near * by, 0.32, 1.25);
+    // Going back out, the whole house comes back to the middle.
+    if (by > 1) this.#want.at.lerp(HOME.at, clamp((by - 1) * 3));
+    const near = this.#want.near < 0.88;
+    if (near !== this.#zoomed) this.onzoom((this.#zoomed = near));
+    this.#dirty();
+  }
+  #tap(x: number, y: number) {
+    const b = this.canvas.getBoundingClientRect();
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(((x - b.left) / b.width) * 2 - 1, 1 - ((y - b.top) / b.height) * 2), this.#cam);
+    const nearest = (list: THREE.Object3D[]) => ray.intersectObjects(list, false)[0]?.distance ?? Infinity;
+    const best = { d: Infinity, run: () => {} };
+    const offer = (d: number, run: () => void) => d < best.d && ((best.d = d), (best.run = run));
+    if (this.#treasures.gift.root.visible) offer(nearest([this.#treasures.gift.touch]), () => this.onpick({ gift: true }));
+    for (const q of this.#treasures.list.values()) if (q.root.visible) offer(nearest(q.hits), () => void q.trick());
+    const inside = this.isOpen;
+    for (const [slot, t] of this.#things) {
+      if (!t.root.visible || (!inside && !slot.startsWith('bin-'))) continue;
+      if (slot.startsWith('note:') && !this.#used.has(slot)) continue;
+      offer(nearest(t.hits), () => this.onpick({ slot }));
+    }
+    if (inside) offer(nearest([this.#cat.touch]) - 0.4, () => void this.#cat.pet());
+    if (best.d < Infinity) return best.run();
+    // The house as a whole.
+    const hull = new THREE.Box3(new THREE.Vector3(-2.9, 0, -1.9), new THREE.Vector3(2.9, RIDGE, 2));
+    this.onpick(ray.ray.intersectsBox(hull) ? { house: true } : { nothing: true });
+  }
+  /** For the tests: where a thing is on the screen. */
+  where(slot: Slot) {
+    const p = this.#house.home.localToWorld(this.#things.get(slot)!.hits[0].getWorldPosition(new THREE.Vector3())).project(this.#cam);
+    const b = this.canvas.getBoundingClientRect();
+    return { x: b.left + ((p.x + 1) / 2) * b.width, y: b.top + ((1 - p.y) / 2) * b.height };
+  }
+  get stats() {
+    return { calls: this.#gl.info.render.calls, triangles: this.#gl.info.render.triangles };
+  }
+}

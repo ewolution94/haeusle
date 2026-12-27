@@ -1,0 +1,16 @@
+{
+  "name": "Häusle",
+  "short_name": "Häusle",
+  "description": "The regular duties around the house, in a little 3D house.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#4fb4f2",
+  "theme_color": "#4fb4f2",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
