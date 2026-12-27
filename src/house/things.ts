@@ -4,13 +4,13 @@ import * as THREE from 'three';
 import type { PropId } from '../lib/duties.ts';
 import type { Season } from './sky.ts';
 import type { Noise } from './noise.ts';
-import { ball, Bits, box, clamp, cone, cyl, ease, group, hit, mix, Motion, own, paint, put, ring } from './kit.ts';
+import { ball, Bits, box, clamp, cone, cyl, ease, group, hit, keep, mix, Motion, own, paint, put, ring } from './kit.ts';
 import { FLOORS, WINDOWS, BACK } from './shell.ts';
 
 const [E, O, D] = FLOORS;
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
-export type Stage = { home: THREE.Object3D; street: THREE.Object3D; motion: Motion; bits: Bits; foam: Bits; noise: Noise; season: () => Season };
+export type Stage = { home: THREE.Object3D; street: THREE.Object3D; bins: THREE.Object3D; motion: Motion; bits: Bits; foam: Bits; noise: Noise; season: () => Season };
 export type Look = { level: number; due: boolean; running: boolean };
 export interface Thing {
   id: PropId;
@@ -91,6 +91,7 @@ function windows(s: Stage): Thing {
   const curtains: { m: THREE.Mesh; x: number; side: number; rest: Float32Array }[] = [];
   const mouths: { at: THREE.Vector3; dir: [number, number, number] }[] = [];
   const hits: THREE.Object3D[] = [];
+  const fogged: THREE.Object3D[] = [];
   const sash = (w: number, h: number, parent: THREE.Object3D, cx: number, cy: number) => {
     for (const [a, b, c, d] of [[w, 0.055, 0, h / 2 - 0.027], [w, 0.055, 0, -h / 2 + 0.027], [0.055, h, w / 2 - 0.027, 0], [0.055, h, -w / 2 + 0.027, 0]]) {
       put(box(a, b, 0.05, '#ffffff', { r: 0.012 }), cx + c, cy + d, 0, parent);
@@ -99,11 +100,12 @@ function windows(s: Stage): Thing {
     const f = put(new THREE.Mesh(new THREE.PlaneGeometry(w - 0.09, h - 0.09), fog), cx, cy, 0.012, parent);
     p.renderOrder = 1;
     f.renderOrder = 2;
+    fogged.push(f);
   };
   const cloth = ['#ff8a5c', '#ffd23f', '#ff9eb5', '#ffffff'];
   WINDOWS.forEach(({ x, y, w, h }, i) => {
     const g = group(root, x + w / 2, y + h / 2, BACK);
-    for (const [a, b, c, d] of [[w + 0.12, 0.07, 0, h / 2 + 0.02], [w + 0.2, 0.07, 0, -h / 2 - 0.02], [0.07, h, w / 2 + 0.02, 0], [0.07, h, -w / 2 - 0.02, 0]]) put(box(a, b, 0.14, '#ffffff', { r: 0.015 }), c, d, 0, g);
+    for (const [a, b, c, d] of [[w + 0.12, 0.07, 0, h / 2 + 0.02], [w + 0.2, 0.07, 0, -h / 2 - 0.02], [0.07, h, w / 2 + 0.02, 0], [0.07, h, -w / 2 - 0.02, 0]]) put(box(a, b, 0.14, '#ffffff', { r: 0.015 }), x + w / 2 + c, y + h / 2 + d, BACK, root);
     for (const side of [-1, 1]) {
       const p = group(g, (side * w) / 2, 0, 0.02);
       sash(w / 2, h, p, (-side * w) / 4, 0);
@@ -114,7 +116,7 @@ function windows(s: Stage): Thing {
       put(m, side * (w / 2 + 0.06), 0.02, 0.13, g);
       curtains.push({ m, x: m.position.x, side, rest: Float32Array.from(geo.attributes.position.array) });
     }
-    const rod = put(cyl(0.018, 0.018, w + 0.6, '#c98f57', { n: 8 }), 0, h / 2 + 0.18, 0.13, g);
+    const rod = put(cyl(0.018, 0.018, w + 0.6, '#c98f57', { n: 8 }), x + w / 2, y + h + 0.18, BACK + 0.13, root);
     rod.rotation.z = Math.PI / 2;
     mouths.push({ at: V(x + w / 2, y + h / 2, BACK + 0.1), dir: [0, 0.05, 1] });
     hits.push(hit(w + 0.3, h + 0.3, 0.3, 0, 0, 0.1, g));
@@ -156,6 +158,7 @@ function windows(s: Stage): Thing {
     }),
     stop: () => act.play(async () => void (open > 0.5 && (await swing(0)))),
     tick(t, dt) {
+      for (const f of fogged) f.visible = fog.opacity > 0.01;
       wind += ((open > 0.5 ? 1 : 0) - wind) * Math.min(1, dt * 2.5);
       if (open > 0.5 && (next -= dt) < 0) (drift(), (next = 0.09));
       if (wind < 0.004 && !act.playing) return;
@@ -180,11 +183,11 @@ function diapers(s: Stage): Thing {
   const x = -1.95, z = 0.95;
   const root = group(s.home, x, O, z);
   const body = group(root);
-  const can = put(cyl(0.27, 0.22, 0.66, '#ff7fa3', { n: 28 }), 0, 0.33, 0, body);
+  const can = keep(put(cyl(0.27, 0.22, 0.66, '#ff7fa3', { n: 28 }), 0, 0.33, 0, body));
   put(ring(0.27, 0.025, '#fff'), 0, 0.64, 0, body).rotation.x = Math.PI / 2;
   // Its face tells how it's doing.
-  const eyes = [-0.08, 0.08].map((q) => put(ball(0.032, '#2b2d42'), q, 0.42, 0.235, body));
-  const mouth = put(ring(0.05, 0.012, '#2b2d42', { arc: Math.PI }), 0, 0.33, 0.25, body);
+  const eyes = [-0.08, 0.08].map((q) => keep(put(ball(0.032, '#2b2d42'), q, 0.42, 0.235, body)));
+  const mouth = keep(put(ring(0.05, 0.012, '#2b2d42', { arc: Math.PI }), 0, 0.33, 0.25, body));
   const lid = group(body, 0, 0.67, -0.25);
   put(cyl(0.29, 0.29, 0.07, '#ffd1dc', { n: 28 }), 0, 0.03, 0.25, lid);
   put(ball(0.05, '#fff'), 0, 0.1, 0.25, lid);
@@ -263,7 +266,7 @@ function diapers(s: Stage): Thing {
 
 // ── Dishwasher ──────────────────────────────────────────────────────────────────────────────────────
 function dishwasher(s: Stage): Thing {
-  const x = -0.88, z = -1.42;
+  const x = -2.32, z = -1.42;
   const root = group(s.home, x, E, z);
   put(box(0.86, 0.8, 0.58, '#c5d3da'), 0, 0.42, -0.02, root);
   put(box(0.74, 0.62, 0.06, '#3d4a5c', { r: 0.01 }), 0, 0.42, 0.265, root);
@@ -277,7 +280,7 @@ function dishwasher(s: Stage): Thing {
   put(box(0.68, 0.02, 0.44, '#8fa3b0', { r: 0.005 }), 0, -0.05, 0, rack);
   // The board on the wall where the plates belong.
   const shelf = group(s.home, x + 0.08, E + 1.4, -1.62);
-  put(box(1.3, 0.05, 0.3, '#c98f57'), 0.05, 0, 0, shelf);
+  put(box(1.1, 0.05, 0.3, '#c98f57'), 0.05, 0, 0, shelf);
   const plates = ['#ff8a5c', '#ffd23f', '#7be0d2', '#ff9eb5', '#ffffff', '#8fc7ff'].map((c, i) => {
     const p = group(s.home);
     if (i < 4) {
@@ -289,7 +292,7 @@ function dishwasher(s: Stage): Thing {
       put(cyl(0.085, 0.07, 0.15, c), 0, -0.1, 0, p);
       put(ring(0.05, 0.014, c), 0.095, -0.1, 0, p);
     }
-    const home = V(x - 0.42 + i * 0.215, E + 1.4 + 0.2, -1.6 + (i > 3 ? 0.06 : 0));
+    const home = V(x - 0.34 + i * 0.19, E + 1.4 + 0.2, -1.6 + (i > 3 ? 0.06 : 0));
     const inside = V(x - 0.28 + i * 0.11, E + 0.36, z + 0.05);
     p.position.copy(home);
     return { p, home, inside };
@@ -310,7 +313,7 @@ function dishwasher(s: Stage): Thing {
   });
   let puff = 0;
   return {
-    id: 'dishwasher', root, anchor: V(x, E + 0.95, z + 0.55), focus: V(x - 0.1, E + 1.05, -0.8), near: 0.4,
+    id: 'dishwasher', root, anchor: V(x, E + 0.95, z + 0.55), focus: V(x + 0.35, E + 1.05, -0.8), near: 0.4,
     hits: [hit(0.95, 0.95, 0.8, 0, 0.45, 0.2, root), hit(1.4, 0.55, 0.4, 0.05, 0.2, 0, shelf)],
     set: act.set,
     play: () => act.play(async () => {
@@ -349,8 +352,9 @@ function dishwasher(s: Stage): Thing {
 
 // ── Laundry ─────────────────────────────────────────────────────────────────────────────────────────
 function laundry(s: Stage): Thing {
-  const x = 0.55, z = -1.4;
-  const root = group(s.home, x, O, z);
+  const x = -1.5, z = -1.42;
+  const root = group(s.home, x, E, z);
+  root.scale.setScalar(0.88); // it stands under the worktop
   const machine = group(root);
   put(box(0.82, 0.94, 0.66, '#ffffff', { r: 0.06 }), 0, 0.48, 0, machine);
   put(box(0.74, 0.13, 0.03, '#dfe9f2'), 0, 0.85, 0.33, machine);
@@ -365,22 +369,22 @@ function laundry(s: Stage): Thing {
     const a = (i * Math.PI * 2) / 5;
     put(ball(0.09, cloth[i]), Math.cos(a) * 0.13, Math.sin(a) * 0.13, 0.012, inside).scale.z = 0.3;
   }
-  const heap = V(1.02, O, -0.15);
-  const basket = group(s.home, 1.2, O, -0.05);
+  const basket = group(s.home, -0.85, E, 0.2);
   put(cyl(0.36, 0.28, 0.36, '#e0a567', { n: 24 }), 0, 0.18, 0, basket);
   put(ring(0.36, 0.03, '#c98f57'), 0, 0.36, 0, basket).rotation.x = Math.PI / 2;
-  const spots: [number, number, number][] = [[-0.1, 0.42, 0.05], [0.13, 0.42, 0.05], [0, 0.44, -0.14], [0.02, 0.58, 0.02], [0.5, 0.09, 0.2], [-0.42, 0.09, 0.36], [0.06, 0.7, -0.04]];
+  const spots: [number, number, number][] = [[-0.1, 0.42, 0.05], [0.13, 0.42, 0.05], [0, 0.44, -0.14], [0.02, 0.58, 0.02], [0.46, 0.09, 0.26], [-0.44, 0.09, 0.3], [0.06, 0.7, -0.04]];
   const lumps = cloth.map((c, i) => {
     const g = group(s.home);
     const b = put(ball(0.17, c), 0, 0, 0, g);
     b.scale.set(1.15, 0.62, 1);
     if (i % 3 === 0) for (const q of [-1, 1]) put(ball(0.075, c), q * 0.17, 0.02, 0.05, g).scale.y = 0.6;
-    const home = V(basket.position.x + spots[i][0], O + spots[i][1], basket.position.z + spots[i][2]);
+    const home = V(basket.position.x + spots[i][0], E + spots[i][1], basket.position.z + spots[i][2]);
     return { g, home };
   });
-  // The line across the bathroom, where it hangs afterwards.
-  const line = group(s.home, 1.4, O + 1.98, 0.75);
-  put(cyl(0.008, 0.008, 2.6, '#ffffff', { n: 6 }), 0, 0, 0, line).rotation.z = Math.PI / 2;
+  // The line across the kitchen, up under the ceiling, where it hangs afterwards.
+  const line = group(s.home, -1.4, E + 2.12, -0.75);
+  line.scale.setScalar(0.82);
+  put(cyl(0.008, 0.008, 3.25, '#ffffff', { n: 6 }), 0, 0, 0, line).rotation.z = Math.PI / 2;
   const shirts = ['#ff5d5d', '#ffd23f', '#3d9be0', '#57c78a'].map((c, i) => {
     const g = group(line, -0.9 + i * 0.6, -0.02, 0);
     put(box(0.26, 0.34, 0.04, c, { r: 0.03 }), 0, -0.2, 0, g);
@@ -410,16 +414,16 @@ function laundry(s: Stage): Thing {
       await s.motion.wait(0.14);
     }
     await s.motion.wait(0.3);
-    sparkle(s, V(1.4, O + 1.6, 0.9), 18);
+    sparkle(s, V(-1.4, E + 1.9, -0.5), 18);
   };
   return {
-    id: 'laundry', root, anchor: V(1.12, O + 0.95, 0.05), focus: V(1.15, O + 1.05, -0.2), near: 0.44,
+    id: 'laundry', root, anchor: V(-0.85, E + 0.95, 0.3), focus: V(-1.2, E + 1.05, -0.4), near: 0.44,
     hits: [hit(0.95, 1.1, 0.8, 0, 0.5, 0, root), hit(1.1, 0.95, 0.9, 0, 0.4, 0, basket)],
     set: act.set,
     play: () => act.play(async () => {
       for (const [i, { g, home }] of lumps.entries()) (g.position.copy(home), (g.visible = true), g.scale.setScalar(1), void i);
       shirts.forEach((q) => (q.visible = false));
-      const mouth = V(x, O + 0.42, z + 0.4);
+      const mouth = V(x, E + 0.42, z + 0.4);
       await Promise.all(lumps.map(async ({ g }, i) => {
         const k = lumps.length - 1 - i;
         await s.motion.wait(k * 0.12);
@@ -432,7 +436,7 @@ function laundry(s: Stage): Thing {
       spin = 1;
       s.noise.play('rumble');
       if (act.last.running) return s.motion.wait(1.6);
-      s.foam.burst({ at: V(x, O + 1, z + 0.3), n: 20, colours: ['#ffffff', '#dff5ff'], speed: 1.1, pull: -0.5, life: 1.8, size: 0.8, spread: 1 });
+      s.foam.burst({ at: V(x, E + 1, z + 0.3), n: 20, colours: ['#ffffff', '#dff5ff'], speed: 1.1, pull: -0.5, life: 1.8, size: 0.8, spread: 1 });
       await s.motion.wait(2.4);
       await hang();
       act.set({ ...act.last, level: 0, due: false });
@@ -446,10 +450,9 @@ function laundry(s: Stage): Thing {
       inside.rotation.z -= dt * 9;
       machine.rotation.z = Math.sin(t * 46) * 0.012;
       machine.position.y = Math.abs(Math.sin(t * 31)) * 0.014;
-      if (Math.random() < dt * 2.4) s.foam.burst({ at: V(x + 0.2, O + 1, z + 0.3), n: 1, colours: ['#ffffff'], speed: 0.6, pull: -0.5, life: 2, size: 0.7, spread: 0.5 });
+      if (Math.random() < dt * 2.4) s.foam.burst({ at: V(x + 0.2, E + 1, z + 0.3), n: 1, colours: ['#ffffff'], speed: 0.6, pull: -0.5, life: 2, size: 0.7, spread: 0.5 });
     },
   };
-  void heap;
 }
 
 // ── The bins, and the lorry that comes for them ─────────────────────────────────────────────────────
@@ -487,7 +490,7 @@ function truck(parent: THREE.Object3D) {
 function bin(s: Stage, id: PropId): Thing {
   const { x, body: c, lid: top } = BIN[id];
   const rest = V(x, 0.05, 3.55);
-  const root = group(s.street, rest.x, rest.y, rest.z);
+  const root = group(s.bins, rest.x, rest.y, rest.z);
   const tilt = group(root);
   put(box(0.44, 0.78, 0.46, c, { r: 0.05 }), 0, 0.52, 0, tilt);
   put(box(0.24, 0.16, 0.02, top, { r: 0.01 }), 0, 0.62, 0.232, tilt);
@@ -642,27 +645,31 @@ function vacuum(s: Stage): Thing {
 // ── Plants ──────────────────────────────────────────────────────────────────────────────────────────
 function plants(s: Stage): Thing {
   const root = group(s.home);
-  const list = ([[0.36, E, 0.95, 1.15, '#ffffff'], [-0.3, D, 0.55, 0.9, '#3d9be0'], [2.45, O, 0.95, 0.85, '#ffd23f']] as const).map(([x, y, z, size, c]) => {
+  const bent = new THREE.Matrix4(), part = new THREE.Matrix4();
+  const list = ([[0.36, E, 0.95, 1.15, '#ffffff'], [-0.38, D, 0.75, 0.9, '#3d9be0'], [2.45, O, 0.95, 0.85, '#ffd23f']] as const).map(([x, y, z, size, c]) => {
     const g = group(root, x, y, z);
     g.scale.setScalar(size);
     put(cyl(0.17, 0.12, 0.26, c), 0, 0.13, 0, g);
     put(cyl(0.15, 0.15, 0.02, '#6b4630'), 0, 0.26, 0, g);
     const green = new THREE.MeshStandardMaterial({ roughness: 0.7 });
-    const leaves = Array.from({ length: 9 }, (_, i) => {
-      const turn = group(g, 0, 0.26, 0);
-      turn.rotation.y = i * 2.4;
-      const bend = group(turn);
-      const long = 0.42 + (i % 3) * 0.12;
-      const m = put(ball(0.5, '#fff'), 0, long / 2, 0, bend);
-      m.material = green;
-      m.scale.set(0.2, long, 0.05);
-      return { bend, up: 0.18 + (i % 4) * 0.2 };
-    });
+    // Nine leaves in one draw; `lean` bends each from where it grows.
+    const leaves = new THREE.InstancedMesh(ball(0.5, '#fff').geometry, green, 9);
+    leaves.castShadow = leaves.receiveShadow = true;
+    leaves.frustumCulled = false;
+    put(leaves, 0, 0.26, 0, g);
+    const lean = (v: number) => {
+      for (let i = 0; i < 9; i++) {
+        const long = 0.42 + (i % 3) * 0.12;
+        bent.makeRotationY(i * 2.4).multiply(part.makeRotationX(0.18 + (i % 4) * 0.2 + Math.sign(v) * Math.abs(v) ** 1.6 * 1.55)).multiply(part.makeTranslation(0, long / 2, 0)).multiply(part.makeScale(0.2, long, 0.05));
+        leaves.setMatrixAt(i, bent);
+      }
+      leaves.instanceMatrix.needsUpdate = true;
+    };
     const bloom = group(g, 0, 0.92, 0);
     for (let i = 0; i < 5; i++) put(ball(0.065, '#ff7fa3'), Math.cos(i * 1.257) * 0.075, Math.sin(i * 1.257) * 0.075, 0, bloom);
     put(ball(0.05, '#ffd23f'), 0, 0, 0.04, bloom);
     put(cyl(0.012, 0.012, 0.66, '#57a75a', { n: 6 }), 0, -0.34, -0.01, bloom);
-    return { g, green, leaves, bloom, at: V(x, y, z), size };
+    return { g, green, lean, bloom, at: V(x, y, z), size };
   });
   let dry = 0;
   const fresh = new THREE.Color('#3fa856');
@@ -671,7 +678,7 @@ function plants(s: Stage): Thing {
     dry = v;
     for (const p of list) {
       p.green.color.copy(fresh).lerp(wilted, clamp((v - 0.35) / 0.65));
-      for (const l of p.leaves) l.bend.rotation.x = l.up + v ** 1.6 * 1.55;
+      p.lean(v);
       p.bloom.scale.setScalar(Math.max(0.001, 1 - v * 1.5));
     }
   };
@@ -702,7 +709,7 @@ function plants(s: Stage): Thing {
           s.foam.burst({ at: V(over.x - 0.36, over.y - 0.12, over.z), n: 1, colours: ['#6cc8ff', '#a9e1ff'], speed: 0.5, dir: [-0.5, -0.4, 0], spread: 0.25, pull: 6, life: 0.6, size: 0.5 });
           const v = from * (1 - ease.back(t));
           p.green.color.copy(wilted).lerp(fresh, clamp(t * 1.2));
-          for (const l of p.leaves) l.bend.rotation.x = l.up + Math.sign(v) * Math.abs(v) ** 1.6 * 1.55;
+          p.lean(v);
           p.bloom.scale.setScalar(Math.max(0.001, ease.back(clamp(t * 2 - 1))));
         }, ease.line);
         await pour;
@@ -721,8 +728,8 @@ function plants(s: Stage): Thing {
 
 // ── Bath ────────────────────────────────────────────────────────────────────────────────────────────
 function bath(s: Stage): Thing {
-  const x = 1.98, z = -0.62;
-  const root = group(s.home, x, O, z);
+  const x = 1.95, z = 0.85;
+  const root = group(s.home, x, D, z);
   put(box(1.24, 0.46, 0.66, '#ffffff', { r: 0.16 }), 0, 0.34, 0, root);
   put(box(1.34, 0.08, 0.76, '#ffffff', { r: 0.04 }), 0, 0.56, 0, root);
   put(box(1.12, 0.03, 0.54, '#8fdcff', { r: 0.015 }), 0, 0.595, 0, root);
@@ -733,13 +740,13 @@ function bath(s: Stage): Thing {
   put(ball(0.06, '#ffd23f'), -0.07, 0.1, 0, duck);
   put(cone(0.025, 0.06, '#ff8a3d', 8), -0.14, 0.095, 0, duck).rotation.z = Math.PI / 2;
   const grime = [[-0.4, 0.35], [0.1, 0.28], [0.42, 0.4], [-0.1, 0.46], [0.26, 0.5]].map(([a, b], i) => {
-    const m = put(ball(0.09 + (i % 2) * 0.035, '#8fa04a'), a, b, 0.32, root);
+    const m = keep(put(ball(0.09 + (i % 2) * 0.035, '#8fa04a'), a, b, 0.32, root));
     m.scale.z = 0.25;
     return m;
   });
   const act = scene((l) => grime.forEach((m, i) => (m.scale.x = m.scale.y = Math.max(0.001, clamp(l.level * 5.5 - i)))));
   return {
-    id: 'bath', root, anchor: V(x, O + 0.95, z + 0.2), focus: V(1.6, O + 1.0, -0.4), near: 0.44,
+    id: 'bath', root, anchor: V(x, D + 0.95, z + 0.2), focus: V(1.6, D + 1.0, 0.2), near: 0.44,
     hits: [hit(1.35, 0.85, 0.85, 0, 0.4, 0, root)],
     set: act.set,
     play: () => act.play(async () => {
@@ -748,14 +755,14 @@ function bath(s: Stage): Thing {
       await s.motion.run(2.2, (t) => {
         sponge.position.x = Math.sin(t * 26) * 0.5;
         sponge.position.y = 0.4 + Math.sin(t * 9) * 0.12;
-        if (Math.random() < 0.5) s.foam.burst({ at: V(x + sponge.position.x, O + 0.6, z + 0.35), n: 2, colours: ['#ffffff', '#dff5ff', '#ffe1ec'], speed: 0.8, pull: -0.6, life: 1.7, size: 0.9, spread: 0.8 });
+        if (Math.random() < 0.5) s.foam.burst({ at: V(x + sponge.position.x, D + 0.6, z + 0.35), n: 2, colours: ['#ffffff', '#dff5ff', '#ffe1ec'], speed: 0.8, pull: -0.6, life: 1.7, size: 0.9, spread: 0.8 });
         grime.forEach((m) => (m.scale.x = m.scale.y = Math.max(0.001, m.scale.x * 0.965)));
       }, ease.line);
       sponge.removeFromParent();
       void s.motion.hop(duck, 0.35, 0.6);
       s.noise.play('quack');
       act.set({ ...act.last, level: 0, due: false });
-      sparkle(s, V(x, O + 0.8, z + 0.4), 18);
+      sparkle(s, V(x, D + 0.8, z + 0.4), 18);
       await s.motion.wait(0.5);
     }),
     tick(t) {
@@ -772,7 +779,7 @@ function bed(s: Stage): Thing {
   put(box(1.7, 0.2, 1.15, '#c98f57'), 0, 0.18, 0, root);
   put(box(0.1, 0.75, 1.2, '#b97b40'), -0.88, 0.42, 0, root);
   put(box(1.6, 0.2, 1.05, '#ffffff', { r: 0.08 }), 0.02, 0.36, 0, root);
-  const pillow = put(box(0.36, 0.16, 0.66, '#ffd966', { r: 0.08 }), -0.6, 0.52, 0, root);
+  const pillow = keep(put(box(0.36, 0.16, 0.66, '#ffd966', { r: 0.08 }), -0.6, 0.52, 0, root));
   const geo = new THREE.PlaneGeometry(1.22, 1.24, 16, 14);
   geo.rotateX(-Math.PI / 2);
   const rest = Float32Array.from(geo.attributes.position.array);
@@ -795,7 +802,7 @@ function bed(s: Stage): Thing {
     pillow.rotation.set(0, l.level * 0.55, l.level * 0.35);
   });
   return {
-    id: 'bed', root, anchor: V(x, D + 0.95, z), focus: V(-0.9, D + 0.9, 0), near: 0.48,
+    id: 'bed', root, anchor: V(x, D + 0.95, z), focus: V(-1.2, D + 0.9, 0), near: 0.46,
     hits: [hit(1.8, 0.8, 1.25, 0, 0.4, 0, root)],
     set: act.set,
     play: () => act.play(async () => {

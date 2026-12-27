@@ -9,7 +9,7 @@ import type { Season } from './sky.ts';
 export const W = 5.6; // its width, x from -W/2
 export const FRONT = 1.8;
 export const BACK = -1.8;
-export const FLOORS = [0.16, 2.56, 4.96]; // ground floor, upper floor, attic
+export const FLOORS = [0.16, 2.56, 4.96]; // ground floor, first floor, top floor
 export const CEILING = 7.3;
 /** The top of the parapet. */
 export const ROOF = 7.74;
@@ -67,11 +67,6 @@ const stripes = (a: string, b: string) => pattern(128, 0.55, fill(a, (g, px) => 
   g.fillStyle = b;
   g.fillRect(0, 0, px / 2, px);
 }));
-const grid = (a: string, line: string) => pattern(128, 0.32, fill(a, (g, px) => {
-  g.fillStyle = line;
-  g.fillRect(0, 0, px, 5);
-  g.fillRect(0, 0, 5, px);
-}));
 
 /** A flat painted area whose pattern runs in metres. */
 function area(w: number, h: number, m: THREE.Material) {
@@ -85,7 +80,7 @@ function area(w: number, h: number, m: THREE.Material) {
 
 /** Where the windows sit in the back walls: x, y of the corner, width, height. */
 export const WINDOWS: { x: number; y: number; w: number; h: number }[] = [
-  { x: -2.0, y: FLOORS[0] + 1.02, w: 1.05, h: 0.95 },
+  { x: -1.44, y: FLOORS[0] + 1.08, w: 0.7, h: 0.89 },
   { x: 1.0, y: FLOORS[0] + 0.85, w: 1.25, h: 1.12 },
   { x: -1.85, y: FLOORS[1] + 0.85, w: 1.15, h: 1.12 },
   { x: 0.95, y: FLOORS[1] + 1.05, w: 1.0, h: 0.92 },
@@ -106,8 +101,9 @@ function interior(parent: THREE.Object3D) {
   wall(-room, room, e, o - e, tiles('#fff4d6', '#ffe6a6', 0.7), [0]);
   wall(0, room, e, o - e, stripes('#2fa79b', '#38b3a6'), [1]);
   wall(-room, room, o, d - o, stars('#8f7ae6', '#ffd966'), [2]);
-  wall(0, room, o, d - o, grid('#7fd0f2', '#eafaff'), [3]);
-  wall(-room, W, d, CEILING - d, stars('#fbd9c4', '#fff3e6'), [4, 5]);
+  wall(0, room, o, d - o, stripes('#7fd0f2', '#8dd6f5'), [3]);
+  wall(-room, room, d, CEILING - d, stars('#fbd9c4', '#fff3e6'), [4]);
+  wall(0, room, d, CEILING - d, stripes('#f5b3c6', '#f8c2d1'), [5]);
 
   const side = (x: number, y: number, h: number, turn: 1 | -1, m: THREE.Material) => {
     const a = area(FRONT - BACK, h, m);
@@ -124,7 +120,9 @@ function interior(parent: THREE.Object3D) {
   side(0.055, o, d - o, 1, plain('#a2def7'));
   side(HALF - 0.005, o, d - o, -1, plain('#7fd0f2'));
   side(-HALF + 0.005, d, CEILING - d, 1, plain('#f3b79b'));
-  side(HALF - 0.005, d, CEILING - d, -1, plain('#f3b79b'));
+  side(-0.055, d, CEILING - d, -1, plain('#f8cdb6'));
+  side(0.055, d, CEILING - d, 1, plain('#f8c6d3'));
+  side(HALF - 0.005, d, CEILING - d, -1, plain('#f3a9be'));
 
   const floor = (x: number, w: number, y: number, m: THREE.Material) => {
     const a = area(w, FRONT - BACK, m);
@@ -134,13 +132,14 @@ function interior(parent: THREE.Object3D) {
   floor(-HALF, HALF, e, tiles('#ffffff', '#7fcfc0', 0.8));
   floor(0, HALF, e, planks('#d99a5b', '#b97b40', '#e0a567'));
   floor(-HALF, HALF, o, planks('#f1d3a4', '#d9b37c', '#f5dbb2'));
-  floor(0, HALF, o, tiles('#f4fbff', '#cfe9f5', 0.7));
-  floor(-HALF, W, d, planks('#c98f57', '#a8713c', '#d29a62'));
+  floor(0, HALF, o, planks('#d99a5b', '#b97b40', '#e0a567'));
+  floor(-HALF, HALF, d, planks('#c98f57', '#a8713c', '#d29a62'));
+  floor(0, HALF, d, planks('#f1d3a4', '#d9b37c', '#f5dbb2'));
 
   const solid = group(parent);
   // Slabs between the floors, the wall in the middle, the walls on both sides.
   for (const y of FLOORS) put(box(W, 0.16, FRONT - BACK + 0.12, '#fff8ea'), 0, y - 0.08, -0.06, solid);
-  put(box(0.1, d - e, FRONT - BACK, '#fff8ea'), 0, (e + d) / 2, 0, solid);
+  put(box(0.1, CEILING - e, FRONT - BACK, '#fff8ea'), 0, (e + CEILING) / 2, 0, solid);
   for (const q of [-1, 1]) put(box(WALL, CEILING + 0.1, FRONT - BACK + 0.24, PLASTER, { r: 0.005 }), q * (HALF + WALL / 2), (CEILING + 0.1) / 2, -0.12, solid);
   bake(solid);
 }
@@ -556,11 +555,19 @@ export function shell(scene: THREE.Object3D, now: Season, wide: boolean) {
     },
     /** Whoever walks round the house (`a`, 0 in front of it, π behind) looks past what stands in the way:
      *  it sinks into the ground and comes up again, like the scenery of a toy theatre. */
+    /** True when something has moved. */
     walk(a: number) {
-      const down = (o: THREE.Object3D, k: number) => ((o.position.y = -k * 13), (o.visible = k < 0.995));
+      let moved = false;
+      const down = (o: THREE.Object3D, k: number) => {
+        if (o.position.y === -k * 13) return;
+        moved = true;
+        o.position.y = -k * 13;
+        o.visible = k < 0.995;
+      };
       down(set.beside, smooth(a, 0.7, 1.05) * (1 - smooth(a, 2.1, 2.45)));
       down(set.behind, smooth(a, 1.35, 1.8));
       down(set.across, 1 - smooth(a, 1.45, 1.9));
+      return moved;
     },
     night(n: number) {
       for (const l of lit) l(n);

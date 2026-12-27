@@ -1,7 +1,7 @@
 // What the house gets for the work: a parcel by the door every so often, and in it something that stays.
 import * as THREE from 'three';
 import type { TreasureId } from '../lib/duties.ts';
-import { ball, box, clamp, cone, cyl, ease, group, hit, mix, own, paint, put, ring } from './kit.ts';
+import { ball, box, clamp, cone, cyl, ease, group, hit, mix, own, paint, put, ring, weld } from './kit.ts';
 import { FLOORS, FRONT, ROOF, W } from './shell.ts';
 import type { Stage } from './things.ts';
 
@@ -35,7 +35,7 @@ const make: Record<TreasureId, (s: Stage) => Treasure> = {
     const root = group(s.home);
     const colours = ['#ff5d5d', '#ffd23f', '#5de08a', '#5db8ff', '#ff8ee0'];
     const mats = colours.map((c) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 1 }));
-    // Along the edge of the attic's floor, in front, where it stays while the front is open.
+    // Along the edge of the top floor, in front, where it stays while the front is open.
     for (let k = 0; k < 6; k++) {
       const x0 = -W / 2 + (k * W) / 6;
       for (let i = 0; i < 4; i++) {
@@ -207,6 +207,12 @@ const make: Record<TreasureId, (s: Stage) => Treasure> = {
   },
 };
 
+const built = (id: TreasureId, s: Stage) => {
+  const q = make[id](s);
+  weld(q.root);
+  return q;
+};
+
 /** The parcel: wobbles until somebody opens it. */
 function parcel(s: Stage) {
   const root = group(s.street, 1.05, 0.05, 2.95);
@@ -230,7 +236,7 @@ export function treasures(s: Stage) {
     list,
     /** Builds what isn't there yet and shows what's meant to be seen. */
     show(ids: TreasureId[]) {
-      for (const id of ids) if (!list.has(id) && !opening) list.set(id, make[id](s));
+      for (const id of ids) if (!list.has(id) && !opening) list.set(id, built(id, s));
       for (const [id, q] of list) q.root.visible = ids.includes(id);
     },
     waiting(yes: boolean) {
@@ -244,7 +250,7 @@ export function treasures(s: Stage) {
       const at = V(1.05, 0.6, 2.95);
       s.bits.burst({ at, n: 70, colours: ['#ff5d8f', '#ffd23f', '#5de0ff', '#8dff7a', '#ffffff', '#c08cff'], speed: 4.6, dir: [0, 1.2, 0.1], spread: 0.6, pull: 5, life: 2 });
       void s.motion.run(0.7, (t) => ((box_.lid.position.y = 0.46 + Math.sin(t * Math.PI) * 1.6), (box_.lid.rotation.z = t * 7)), ease.line);
-      const q = make[id](s);
+      const q = built(id, s);
       list.set(id, q);
       const home = q.root.position.clone();
       const size = q.root.scale.x;

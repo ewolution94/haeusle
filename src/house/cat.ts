@@ -1,15 +1,15 @@
 // The cat. Nobody has to do anything for it: it wanders about, naps, and looks at what's going on.
 import * as THREE from 'three';
-import { ball, bake, box, cone, cyl, ease, group, hit, put } from './kit.ts';
+import { ball, bake, box, cone, cyl, ease, group, hit, keep, put } from './kit.ts';
 import { FLOORS } from './shell.ts';
 import type { Stage } from './things.ts';
 
 const [E, O, D] = FLOORS;
 type Spot = { at: [number, number, number]; pose: 'sit' | 'nap' };
 const SPOTS: Spot[] = [
-  { at: [1.55, E + 0.46, -1.1], pose: 'nap' }, { at: [1.3, E + 0.04, 0.55], pose: 'sit' }, { at: [-0.75, E, 1.2], pose: 'sit' },
-  { at: [-1.7, O + 0.02, 0.35], pose: 'sit' }, { at: [1.5, O + 0.04, 0.2], pose: 'nap' }, { at: [0.3, O, 1.1], pose: 'sit' },
-  { at: [0.95, D, 0.7], pose: 'sit' }, { at: [-1.25, D + 0.5, 0.05], pose: 'nap' }, { at: [2.2, D, 0.5], pose: 'sit' },
+  { at: [1.55, E + 0.46, -1.1], pose: 'nap' }, { at: [1.3, E + 0.04, 0.55], pose: 'sit' }, { at: [-0.6, E, 1.35], pose: 'sit' },
+  { at: [-1.7, O + 0.02, 0.35], pose: 'sit' }, { at: [1.0, O + 0.04, 0.45], pose: 'nap' }, { at: [0.3, O, 1.1], pose: 'sit' },
+  { at: [0.75, D, 0.7], pose: 'sit' }, { at: [-1.25, D + 0.5, 0.05], pose: 'nap' }, { at: [0.5, D + 0.03, 0.1], pose: 'nap' },
 ];
 
 export function cat(s: Stage) {
@@ -32,7 +32,7 @@ export function cat(s: Stage) {
   }
   put(ball(0.016, '#ff6f91'), 0, -0.012, 0.118, skull);
   bake(skull);
-  const eyes = [-1, 1].map((q) => put(ball(0.021, '#2b2d42'), q * 0.047, 0.022, 0.094, head));
+  const eyes = [-1, 1].map((q) => keep(put(ball(0.021, '#2b2d42'), q * 0.047, 0.022, 0.094, head)));
   const tail = group(body, 0, 0.16, -0.17);
   let link: THREE.Object3D = tail;
   const links = Array.from({ length: 5 }, (_, i) => {

@@ -277,7 +277,7 @@
   .gap { flex: 1; }
 
   .bubbles { position: absolute; inset: 0; pointer-events: none; }
-  .pin { position: absolute; top: 0; left: 0; width: 0; height: 0; transition: opacity 0.25s; }
+  .pin { will-change: transform; position: absolute; top: 0; left: 0; width: 0; height: 0; transition: opacity 0.25s; }
   .pin:global([data-off]) { opacity: 0; }
   .pin:global([data-off]) button { pointer-events: none; }
   .near .pin { opacity: 0; }

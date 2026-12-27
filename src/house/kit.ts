@@ -114,6 +114,51 @@ export function bake(g: THREE.Object3D) {
   return one;
 }
 
+/** A part that moves by itself although it has no group of its own: weld leaves it alone. */
+export const keep = <T extends THREE.Object3D>(o: T) => ((o.userData.keep = true), o);
+const welds = new Map<string, THREE.MeshStandardMaterial>();
+const stock = new Set<THREE.Material>();
+/** Parts that lie in the same group move together, so each group draws as one mesh per finish. On a phone it's
+ *  the number of draws that costs, not the triangles. Groups stay as they are; so does what's kept, sees through,
+ *  glows, has parts of its own or a material that isn't from `paint`. */
+export function weld(root: THREE.Object3D) {
+  if (stock.size !== paints.size) for (const m of paints.values()) stock.add(m);
+  const nodes: THREE.Object3D[] = [];
+  root.traverse((o) => void (o instanceof THREE.Mesh || nodes.push(o)));
+  for (const node of nodes) {
+    const sorts = new Map<string, THREE.Mesh[]>();
+    for (const o of node.children) {
+      if (!(o instanceof THREE.Mesh) || o instanceof THREE.InstancedMesh || !o.visible || o.userData.keep || o.children.length) continue;
+      const m = o.material as THREE.MeshStandardMaterial;
+      if (!stock.has(m) || m.transparent || m.emissive.getHex()) continue;
+      const key = `${m.roughness}|${m.metalness}|${o.castShadow}`;
+      sorts.set(key, [...(sorts.get(key) ?? []), o]);
+    }
+    for (const [key, list] of sorts) {
+      if (list.length < 2) continue;
+      const parts = list.map((o) => {
+        o.updateMatrix();
+        const q = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+        for (const name of Object.keys(q.attributes)) if (name !== 'position' && name !== 'normal') q.deleteAttribute(name);
+        q.applyMatrix4(o.matrix);
+        const colours = new Float32Array(q.attributes.position.count * 3);
+        const c = (o.material as THREE.MeshStandardMaterial).color;
+        for (let i = 0; i < colours.length; i += 3) c.toArray(colours, i);
+        q.setAttribute('color', new THREE.BufferAttribute(colours, 3));
+        o.removeFromParent();
+        return q;
+      });
+      const [rough, metal] = key.split('|').map(Number);
+      const finish = `${rough}|${metal}`;
+      if (!welds.has(finish)) welds.set(finish, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: rough, metalness: metal }));
+      const one = new THREE.Mesh(mergeGeometries(parts), welds.get(finish)!);
+      one.castShadow = list[0].castShadow;
+      one.receiveShadow = true;
+      node.add(one);
+    }
+  }
+}
+
 export const ease = {
   io: (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2),
   out: (t: number) => 1 - (1 - t) ** 3,

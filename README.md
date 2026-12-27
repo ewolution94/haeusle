@@ -10,6 +10,11 @@ the device only: no account, no server that knows anything, nothing sent.
   windows on three sides. Which end is a setting (everything around the house is mirrored). Dragging walks round to
   the garden; what stands in the way sinks into the ground (`walk` in `shell.ts`). The front is one door that swings
   over the neighbour's, so the end wall stays in sight.
+- **Its rooms**: kitchen (dishwasher, washing machine) and living room, the nappy corner and the office, bedroom and
+  dressing room. The bins and the bath only stand there while there's a duty for them.
+- **Smooth on a phone**: `weld` (`kit.ts`) joins the parts of a group into one draw, so mark a mesh that moves by
+  itself with `keep`; shadows are left alone while only the view turns; a phone that still can't keep up gets a
+  slightly softer picture, if that helps it (`#judge` in `world.ts`).
 - **The house** (`src/house`, three.js, loaded after the page): `world.ts` is the only door in. `shell` house and
   street, `rooms` furniture, `things` one object per duty with its scene, `treasures` what the parcels bring,
   `cat`, `sky` (the sun by the device's clock), `noise` (synthesised). Everything is built from code, no models.

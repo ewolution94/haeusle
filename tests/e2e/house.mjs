@@ -78,6 +78,23 @@ describe('the house', { concurrency: 3 }, () => {
     assert.equal((await saved(p)).total, 0);
     await p.context().close();
   });
+  test('the view stays under the finger, and glides on when let go in the swing', async () => {
+    const p = await open(chrome);
+    const x = () => p.evaluate(() => window.world.where('bin-black').x);
+    await p.mouse.move(330, 300);
+    await p.mouse.down();
+    await p.mouse.move(230, 300, { steps: 8 });
+    await p.waitForTimeout(120);
+    const there = await x();
+    await p.waitForTimeout(700);
+    assert.ok(Math.abs((await x()) - there) < 4, 'it was there after a tenth of a second');
+    await p.mouse.move(300, 300, { steps: 5 });
+    await p.mouse.up();
+    const let_go = await x();
+    await p.waitForTimeout(700);
+    assert.ok(Math.abs((await x()) - let_go) > 3, 'it glides');
+    await p.context().close();
+  });
   test('the house can stand at the other end of the row, and stays there', async () => {
     const p = await open(chrome);
     const x = () => p.evaluate(() => window.world.where('bin-black').x);

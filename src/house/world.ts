@@ -2,7 +2,7 @@
 // (show), what to act out (play, stop) and where the page's own panels are (frame); it answers taps.
 import * as THREE from 'three';
 import type { PropId, TreasureId } from '../lib/duties.ts';
-import { Bits, box, bake, ball, clamp, ease, group, mix, Motion, put } from './kit.ts';
+import { Bits, box, bake, ball, clamp, ease, group, mix, Motion, put, weld } from './kit.ts';
 import { cat } from './cat.ts';
 import { Noise, type Sound } from './noise.ts';
 import { rooms } from './rooms.ts';
@@ -20,6 +20,7 @@ type Insets = { top: number; right: number; bottom: number; left: number };
 const TALL = 9.3;
 const WIDE = 6.7;
 const FOV = 24;
+const SLOW = 4.6, GLIDE = 9, HELD = 32;
 const AT = new THREE.Vector3(0, 4.15, 0);
 /** Shut, the house shows its corner; open, one looks into the rooms. Both towards the end wall's side. */
 const SHUT = { yaw: 0.56, pitch: 0.16, x: 0.3, near: 1.06 };
@@ -43,6 +44,9 @@ export class World {
   #fill = new THREE.DirectionalLight('#fff', 0.5);
   #lamps: THREE.PointLight[] = [];
   #house;
+  /** They stand in front of the kitchen, so they sink into the ground while somebody looks into a room. */
+  #bins: THREE.Object3D;
+  #sunk = false;
   #rooms;
   #things = new Map<Slot, Thing>();
   #board;
@@ -69,8 +73,16 @@ export class World {
   #paused = false;
   #frame = 0;
   #last = 0;
-  #count = 0;
   #busy = 0;
+  /** How fast the view follows what's wanted: at a finger's heels, gliding after it lets go, or slowly by itself. */
+  #pace = SLOW;
+  /** The shadows are out of date; how many pictures ago they were drawn. */
+  #stale = true;
+  #since = 0;
+  /** How long pictures took lately while the view was moving, and what came of it. */
+  #took: number[] = [];
+  #sharp = { ratio: 1, best: 1, before: 0, settled: false };
+  #speed = 0;
   #smoke = 0;
   #night = 0;
   #lit = 0;
@@ -80,7 +92,7 @@ export class World {
   constructor(readonly canvas: HTMLCanvasElement, options: { still: boolean }) {
     this.motion.still = options.still;
     const gl = (this.#gl = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' }));
-    gl.setPixelRatio(Math.min(devicePixelRatio, 2));
+    gl.setPixelRatio((this.#sharp.ratio = this.#sharp.best = Math.min(devicePixelRatio, 2)));
     gl.shadowMap.enabled = true;
     gl.shadowMap.type = THREE.PCFShadowMap;
     gl.shadowMap.autoUpdate = false;
@@ -91,6 +103,7 @@ export class World {
     const now = season(Date.now());
     const phone = Math.min(screen.width, screen.height) < 600;
     const street = group(this.#scene);
+    this.#bins = group(street);
     this.#house = shell(this.#scene, now, !phone);
     const { home } = this.#house;
     this.#rooms = rooms(home);
@@ -117,12 +130,15 @@ export class World {
     const foam = new Bits(new THREE.SphereGeometry(0.09, 10, 8), new THREE.MeshStandardMaterial({ roughness: 0.4, transparent: true, opacity: 0.8 }), 160);
     this.#bits = [paper, foam];
     this.#scene.add(paper.mesh, foam.mesh);
-    const stage: Stage = (this.#stage = { home, street, motion: this.motion, bits: paper, foam, noise: this.noise, season: () => season(Date.now()) });
+    const stage: Stage = (this.#stage = { home, street, bins: this.#bins, motion: this.motion, bits: paper, foam, noise: this.noise, season: () => season(Date.now()) });
     for (const t of things(stage)) this.#things.set(t.id, t);
     this.#board = board(stage);
     this.#board.things.forEach((t, i) => this.#things.set(`note:${i}`, t));
     this.#cat = cat(stage);
     this.#treasures = treasures(stage);
+    // By now everything stands; what belongs together becomes one.
+    weld(home);
+    weld(street);
     this.#weather = this.#makeWeather(now);
     this.#makeClouds();
     this.#disc = new THREE.Mesh(new THREE.SphereGeometry(1.5, 28, 18), new THREE.MeshBasicMaterial({ color: '#fff3b8', fog: false }));
@@ -155,7 +171,8 @@ export class World {
       const look = looks.get(slot);
       if (slot.startsWith('note:')) this.#board.pads[Number(slot.slice(5))].set(look);
       else {
-        if (slot.startsWith('bin-')) t.root.visible = !!look;
+        // Bins and the bath are only there for somebody who has them to do.
+        if (slot.startsWith('bin-') || slot === 'bath') t.root.visible = !!look;
         t.set(look ?? { level: 0, due: false, running: false });
       }
     }
@@ -212,6 +229,8 @@ export class World {
     // By night a little warmer than the sky, or the front's colour would drown in blue.
     this.#fill.color.set(l.sky).lerp(new THREE.Color('#ffe2c4'), l.lamps * 0.65);
     this.#lit = l.lamps;
+    // A lamp that's off costs as much as one that's on: by day there are none.
+    for (const p of this.#lamps) p.visible = l.lamps > 0.01;
     this.#glow();
     this.#rooms.night(l.lamps);
     this.#house.night(l.lamps);
@@ -251,6 +270,8 @@ export class World {
   look(slot?: Slot) {
     const t = slot && this.#things.get(slot);
     this.#zoomed = !!t;
+    this.#sunk = !!slot && !slot.startsWith('bin-');
+    this.#pace = SLOW;
     if (t) Object.assign(this.#want, { at: t.focus.clone(), near: t.near, yaw: 0.14 * this.#end, pitch: 0.15 });
     else {
       const h = this.isOpen ? OPEN : SHUT;
@@ -277,6 +298,7 @@ export class World {
   }
   async openGift(id: TreasureId) {
     this.#want.at.set(0.9, 1.9, 2.9);
+    this.#pace = SLOW;
     this.#want.near = 0.55;
     this.#want.yaw = 0.05;
     this.#zoomed = true;
@@ -365,14 +387,23 @@ export class World {
   }
   #dirty() {
     this.#busy = 0.4;
+    this.#stale = true;
   }
+  /** How far the view still is from where it wants to be. */
+  #off = 0;
   #place(dt: number) {
     const p = this.#pose, q = this.#want;
-    const k = this.motion.still ? 1 : 1 - Math.exp(-dt * 4.6);
+    const k = this.motion.still ? 1 : 1 - Math.exp(-dt * this.#pace);
     p.yaw += (q.yaw - p.yaw) * k;
     p.pitch += (q.pitch - p.pitch) * k;
     p.near += (q.near - p.near) * k;
     p.at.lerp(q.at, k);
+    const deep = this.#sunk && this.#zoomed ? -1.45 : 0;
+    const b = this.#bins.position;
+    if (Math.abs(deep - b.y) > 0.001) {
+      b.y = Math.abs(deep - b.y) < 0.01 ? deep : b.y + (deep - b.y) * (1 - Math.exp(-dt * 7));
+      this.#stale = true;
+    }
     const { w, h } = this.#size;
     const i = this.#insets;
     const half = Math.tan((FOV * Math.PI) / 360);
@@ -384,9 +415,10 @@ export class World {
     // The soft light walks along, and what stands between the eye and the house makes way.
     this.#fill.position.set(Math.sin(p.yaw + 0.18) * 14, 5, Math.cos(p.yaw + 0.18) * 14);
     this.#fill.intensity = mix(1.5, 1.05, this.#lit) * (1 + 0.75 * clamp(1.1 - Math.cos(p.yaw)));
-    this.#house.walk(Math.max(0, p.yaw * this.#end));
+    if (this.#house.walk(Math.max(0, p.yaw * this.#end))) this.#stale = true;
     this.#glow();
-    return Math.abs(q.yaw - p.yaw) + Math.abs(q.pitch - p.pitch) + Math.abs(q.near - p.near) + q.at.distanceTo(p.at) > 0.004;
+    this.#off = Math.abs(q.yaw - p.yaw) + Math.abs(q.pitch - p.pitch) + Math.abs(q.near - p.near) + q.at.distanceTo(p.at);
+    return this.#off > 0.004;
   }
   #v = new THREE.Vector3();
   #pin(el: HTMLElement, at: THREE.Vector3, shown: boolean) {
@@ -410,10 +442,33 @@ export class World {
       const gap = moving ? 0 : this.#calm || this.motion.still ? 250 : 31;
       if (now - this.#last < gap) return;
       const dt = Math.min(0.05, (now - this.#last) / 1000);
+      if (moving) this.#clock(now - this.#last);
+      else if (this.#took.length) this.#judge();
       this.#last = now;
       this.#step(dt);
     };
     this.#frame = requestAnimationFrame(loop);
+  }
+  #clock(ms: number) {
+    if (ms < 200 && this.#took.length < 240) this.#took.push(ms);
+  }
+  /** At rest after a move: a phone that can't keep up gets a slightly softer picture, if that helps it. */
+  #judge() {
+    const list = this.#took.sort((a, b) => a - b);
+    this.#took = [];
+    const s = this.#sharp;
+    if (s.settled || list.length < 45) return;
+    const usual = list[Math.floor(list.length * 0.7)];
+    if (s.before && usual > s.before * 0.88) {
+      // It didn't: something else sets the pace (saving battery, for one). Sharp again, for good.
+      s.ratio = s.best;
+      s.settled = true;
+    } else if (usual > 21 && s.ratio > 1.25) {
+      s.before = usual;
+      s.ratio = Math.max(1.25, s.ratio - 0.4);
+    } else return;
+    this.#gl.setPixelRatio(s.ratio);
+    this.#lens();
   }
   #step(dt: number) {
     this.#busy -= dt;
@@ -440,7 +495,15 @@ export class World {
     this.#draw();
   }
   #draw() {
-    if (this.#count++ % (this.motion.busy ? 1 : 4) === 0) this.#gl.shadowMap.needsUpdate = true;
+    // Turning the view changes no shadow, so while it turns they're left alone, but for a scene (or scenery that
+    // sinks), and then every third time. That's half of all the work in a picture.
+    const turning = this.#held.size > 0 || this.#off > 0.02;
+    const every = turning ? (this.motion.busy || this.#stale ? 3 : Infinity) : this.motion.busy ? 1 : 4;
+    if (++this.#since >= every) {
+      this.#since = 0;
+      this.#stale = false;
+      this.#gl.shadowMap.needsUpdate = true;
+    }
     this.#gl.render(this.#scene, this.#cam);
     for (const [slot, el] of this.#bubbles) this.#pin(el, this.#things.get(slot)!.anchor, slot.startsWith('bin-') ? !this.#behind : this.#front > 0.8 && !this.#behind);
     if (this.#gift) this.#pin(this.#gift, this.#v.set(1.05, 1.0, 2.95).clone(), !this.#behind);
@@ -459,6 +522,12 @@ export class World {
     let gap = 0;
     let from = { x: 0, y: 0, at: 0 };
     let several = false;
+    let moved = 0;
+    const turn = (dx: number) => {
+      const k = 0.0062 * (this.#zoomed ? 0.6 : 1);
+      // All the way round, but not through the neighbours: from their side to the garden and a bit further.
+      this.#want.yaw = clamp((this.#want.yaw - dx * k) * this.#end, -0.85, this.#zoomed && this.isOpen ? 0.95 : 3.7) * this.#end;
+    };
     el.addEventListener('pointerdown', (e) => {
       if (e.button) return;
       this.noise.wake();
@@ -483,10 +552,13 @@ export class World {
       }
       far = Math.max(far, Math.hypot(e.clientX - from.x, e.clientY - from.y));
       if (far < 7) return;
+      // The view is under the finger; how fast it goes is remembered for the moment it lets go.
+      this.#pace = HELD;
+      const ms = Math.max(1, e.timeStamp - moved);
+      moved = e.timeStamp;
+      this.#speed += (dx / ms - this.#speed) * Math.min(1, ms / 40);
       const k = 0.0062 * (this.#zoomed ? 0.6 : 1);
-      // All the way round, but not through the neighbours: from their side to the garden and a bit further.
-      const way = clamp((this.#want.yaw - dx * k) * this.#end, -0.85, this.#zoomed && this.isOpen ? 0.95 : 3.7);
-      this.#want.yaw = way * this.#end;
+      turn(dx);
       this.#want.pitch = clamp(this.#want.pitch + dy * k * 0.7, 0.02, 0.75);
       // Near something, a finger also moves along it.
       if (this.#want.near < 0.9) {
@@ -498,6 +570,12 @@ export class World {
       if (!this.#held.delete(e.pointerId)) return;
       gap = 0;
       this.#dirty();
+      if (!this.#held.size && !several && far >= 7) {
+        // Let go in the swing, it glides on a little; held still first, it stays.
+        this.#pace = GLIDE;
+        if (e.timeStamp - moved < 60) turn(clamp(this.#speed, -2.5, 2.5) * 110);
+      }
+      this.#speed = 0;
       if (e.type === 'pointercancel' || several || far >= 7 || performance.now() - from.at > 600) return;
       this.#tap(e.clientX, e.clientY);
     };
@@ -509,6 +587,7 @@ export class World {
     }, { ...o, passive: false });
   }
   #zoom(by: number) {
+    this.#pace = this.#held.size ? HELD : GLIDE;
     this.#want.near = clamp(this.#want.near * by, 0.32, 1.25);
     // Going back out, the whole house comes back to the middle.
     if (by > 1) this.#want.at.lerp(AT, clamp((by - 1) * 3));
@@ -529,6 +608,7 @@ export class World {
     for (const [slot, t] of this.#things) {
       if (!t.root.visible || (!inside && !slot.startsWith('bin-'))) continue;
       if (slot.startsWith('note:') && !this.#used.has(slot)) continue;
+      if (slot.startsWith('bin-') && this.#bins.position.y < -0.5) continue;
       offer(nearest(t.hits), () => this.onpick({ slot }));
     }
     if (inside) offer(nearest([this.#cat.touch]) - 0.4, () => void this.#cat.pet());
