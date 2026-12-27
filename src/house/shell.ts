@@ -1,23 +1,33 @@
-// The house itself, its neighbours and the street. One metre is one unit; the front looks to +z.
+// The house itself, its block and the street. One metre is one unit; the front looks to +z.
+// Ours is the last of four white terraced houses under flat roofs, so three of its walls look outside:
+// the street's, the garden's and the end wall. Which end it is (`end`: 1 right, -1 left) is a setting;
+// everything around the house is built for the right one and mirrored for the left.
 import * as THREE from 'three';
-import { ball, bake, box, cyl, group, paint, pattern, put, rect, slab } from './kit.ts';
+import { ball, bake, box, cone, cyl, group, paint, pattern, put, rect, slab } from './kit.ts';
 import type { Season } from './sky.ts';
 
 export const W = 5.6; // its width, x from -W/2
 export const FRONT = 1.8;
 export const BACK = -1.8;
 export const FLOORS = [0.16, 2.56, 4.96]; // ground floor, upper floor, attic
-export const EAVES = 5.55;
-export const RIDGE = 7.65;
+export const CEILING = 7.3;
+/** The top of the parapet. */
+export const ROOF = 7.74;
 const HALF = W / 2;
-const RUN = 2.15; // ridge to eaves, along z
-const SLOPE = Math.atan2(RIDGE - EAVES, RUN);
-const LONG = Math.hypot(RIDGE - EAVES, RUN) + 0.12;
+const WALL = 0.14;
+/** Half of one house with its walls: the next one starts there. */
+export const EDGE = HALF + WALL;
+const FACE = FRONT + 0.11; // where the front's outside is
+const REAR = BACK - 0.24; // and the garden wall's
+/** Four houses, then a gap with a side garden. */
+export const GAP = 7.5;
+export const BLOCK = 8 * EDGE;
 
-export const FACADES = ['#ff8a3d', '#f4b81f', '#e9566a', '#3d9be0', '#3fb08a', '#9a7be8'] as const;
-const NEXT_DOOR = ['#f3d9a4', '#bfe0d2', '#f2b8a8', '#cfd6f0', '#f0e6cf', '#b9d8ea', '#e8c6d8', '#dfe3b4'];
+export const DOORS = ['#ff8a3d', '#f4b81f', '#e9566a', '#3d9be0', '#3fb08a', '#9a7be8'] as const;
+const PLASTER = '#fbfaf6';
+const NEXT = ['#f4f3ef', '#f8f6f1', '#f1f2f2'];
+const FRAME = '#4d576a'; // window frames, the roof's edge, pipes
 const WOOD = '#c98f57';
-const TILE = ['#c9503f', '#d45c48', '#bd4738', '#cf5644'];
 
 const fill = (c: string, more: (g: CanvasRenderingContext2D, px: number) => void) => (g: CanvasRenderingContext2D, px: number) => {
   g.fillStyle = c;
@@ -79,19 +89,11 @@ export const WINDOWS: { x: number; y: number; w: number; h: number }[] = [
   { x: 1.0, y: FLOORS[0] + 0.85, w: 1.25, h: 1.12 },
   { x: -1.85, y: FLOORS[1] + 0.85, w: 1.15, h: 1.12 },
   { x: 0.95, y: FLOORS[1] + 1.05, w: 1.0, h: 0.92 },
+  { x: -2.05, y: FLOORS[2] + 0.95, w: 1.2, h: 1.05 },
+  { x: 1.15, y: FLOORS[2] + 0.95, w: 1.2, h: 1.05 },
 ];
-/** The two in the roof: middle of each along the ridge, and how far down the slope. */
-export const SKYLIGHTS = [{ x: -1.15 }, { x: 1.25 }];
-export const SKY_AT = { down: 1.35, w: 0.95, h: 1.15 };
-
-/** A frame that lies on the slope of the roof's back: its y runs up to the ridge, its z out to the sky. */
-export function slopeFrame(parent: THREE.Object3D) {
-  const g = group(parent, 0, RIDGE, 0);
-  g.rotation.order = 'YXZ';
-  g.rotation.set(-(Math.PI / 2 - SLOPE), Math.PI, 0);
-  return g;
-}
-
+/** The end wall's windows on every floor: middle along the depth (towards the street), width, and how high. */
+const END = [{ z: 0.62, w: 1.05, h: 1.12, y: 1.42 }, { z: -0.95, w: 0.6, h: 1.12, y: 1.42 }];
 function interior(parent: THREE.Object3D) {
   const [e, o, d] = FLOORS;
   const th = 0.12;
@@ -105,8 +107,7 @@ function interior(parent: THREE.Object3D) {
   wall(0, room, e, o - e, stripes('#2fa79b', '#38b3a6'), [1]);
   wall(-room, room, o, d - o, stars('#8f7ae6', '#ffd966'), [2]);
   wall(0, room, o, d - o, grid('#7fd0f2', '#eafaff'), [3]);
-  // The knee wall under the roof.
-  wall(-room, W, d, EAVES - d + 0.12, pattern(8, 1, fill('#fff0d2', () => {})), []);
+  wall(-room, W, d, CEILING - d, stars('#fbd9c4', '#fff3e6'), [4, 5]);
 
   const side = (x: number, y: number, h: number, turn: 1 | -1, m: THREE.Material) => {
     const a = area(FRONT - BACK, h, m);
@@ -122,6 +123,8 @@ function interior(parent: THREE.Object3D) {
   side(-0.055, o, d - o, -1, plain('#a08cf0'));
   side(0.055, o, d - o, 1, plain('#a2def7'));
   side(HALF - 0.005, o, d - o, -1, plain('#7fd0f2'));
+  side(-HALF + 0.005, d, CEILING - d, 1, plain('#f3b79b'));
+  side(HALF - 0.005, d, CEILING - d, -1, plain('#f3b79b'));
 
   const floor = (x: number, w: number, y: number, m: THREE.Material) => {
     const a = area(w, FRONT - BACK, m);
@@ -135,77 +138,64 @@ function interior(parent: THREE.Object3D) {
   floor(-HALF, W, d, planks('#c98f57', '#a8713c', '#d29a62'));
 
   const solid = group(parent);
-  // Slabs between the floors, the wall in the middle, the party walls with their gable.
+  // Slabs between the floors, the wall in the middle, the walls on both sides.
   for (const y of FLOORS) put(box(W, 0.16, FRONT - BACK + 0.12, '#fff8ea'), 0, y - 0.08, -0.06, solid);
   put(box(0.1, d - e, FRONT - BACK, '#fff8ea'), 0, (e + d) / 2, 0, solid);
-  const profile: [number, number][] = [[BACK - 0.12, 0], [FRONT, 0], [FRONT, EAVES - 0.1], [0, RIDGE - 0.12], [BACK - 0.12, EAVES - 0.22]];
-  for (const x of [-HALF - 0.14, HALF]) {
-    // Drawn in z and y, so it's turned to stand along the depth.
-    const s = slab(profile.map(([z, y]) => [-z, y]), 0.14, paint('#fff8ea'));
-    s.rotation.y = Math.PI / 2;
-    put(s, x, 0, 0, solid);
-  }
+  for (const q of [-1, 1]) put(box(WALL, CEILING + 0.1, FRONT - BACK + 0.24, PLASTER, { r: 0.005 }), q * (HALF + WALL / 2), (CEILING + 0.1) / 2, -0.12, solid);
   bake(solid);
 }
 
-function back(parent: THREE.Object3D) {
-  // The roof's back slope, seen from inside as boards; the tiles are on the other side.
-  const g = slopeFrame(parent);
-  const holes = SKYLIGHTS.map(({ x }) => [-x - SKY_AT.w / 2, -SKY_AT.down - SKY_AT.h / 2, SKY_AT.w, SKY_AT.h] as [number, number, number, number]);
-  const inside = slab(rect(-HALF - 0.14, -LONG, W + 0.28, LONG), 0.1, planks('#ffe3b5', '#eec68c', '#ffeac6'), holes);
-  g.add(inside);
+/** The garden wall's outside, with the frames of its windows. */
+function garden(parent: THREE.Object3D) {
+  const holes = WINDOWS.map((q) => [q.x, q.y, q.w, q.h] as [number, number, number, number]);
+  const s = slab(rect(-EDGE, 0, 2 * EDGE, CEILING + 0.05), 0.12, paint(PLASTER), holes);
+  s.position.z = REAR;
+  parent.add(s);
+  const g = group(parent, 0, 0, REAR);
+  for (const { x, y, w, h } of WINDOWS) {
+    for (const [a, b, c, d] of [[w + 0.14, 0.07, 0, h / 2 + 0.035], [w + 0.14, 0.07, 0, -h / 2 - 0.035], [0.07, h, w / 2 + 0.035, 0], [0.07, h, -w / 2 - 0.035, 0]]) put(box(a, b, 0.08, FRAME, { r: 0.012 }), x + w / 2 + c, y + h / 2 + d, 0, g);
+    put(box(w + 0.24, 0.05, 0.16, '#d5d8dc', { r: 0.01 }), x + w / 2, y - 0.09, -0.05, g);
+  }
+  put(box(2 * EDGE, 0.26, 0.05, '#a9adb6', { r: 0.01 }), 0, 0.13, -0.01, g);
+  bake(g);
 }
 
-export type Front = { set(t: number): void; group: THREE.Group; lamp: THREE.Mesh; door: THREE.Mesh; colour(c: string): void; shine(n: number): void; number(n: string): void };
+/** A flat roof: gravel (or snow) inside a parapet with a dark edge. */
+function flatRoof(parent: THREE.Object3D, x0: number, x1: number, now: Season, white: string, lines: number[] = []) {
+  const w = x1 - x0, m = (x0 + x1) / 2, deep = FACE - REAR, z = (FACE + REAR) / 2;
+  const top = ROOF - 0.05;
+  put(box(w, ROOF - 0.18 - CEILING + 0.2, deep, white, { r: 0.01 }), m, (ROOF - 0.18 + CEILING - 0.2) / 2, z, parent);
+  for (const [a, b, c, d] of [[w + 0.1, 0.24, 0, deep / 2 - 0.07], [w + 0.1, 0.24, 0, -deep / 2 + 0.07], [0.24, deep, w / 2 - 0.07, 0], [0.24, deep, -w / 2 + 0.07, 0]]) {
+    put(box(a, top - CEILING, b, white, { r: 0.01 }), m + c, (top + CEILING) / 2, z + d, parent);
+    put(box(a, 0.07, b + 0.05, FRAME, { r: 0.015 }), m + c, ROOF - 0.03, z + d, parent);
+    if (now === 'winter') put(box(a - 0.05, 0.05, b - 0.02, '#f6fbff', { r: 0.02 }), m + c, ROOF + 0.02, z + d, parent);
+  }
+  put(box(w - 0.3, 0.06, deep - 0.3, now === 'winter' ? '#f6fbff' : '#c9c5bb', { r: 0.02 }), m, ROOF - 0.17, z, parent);
+  for (const x of lines) put(box(0.2, 0.3, deep - 0.1, white, { r: 0.01 }), x, ROOF - 0.17, z, parent);
+}
+
+export type Front = { set(t: number): void; group: THREE.Group; lamp: THREE.Mesh; door: THREE.Mesh; end(side: 1 | -1): void; colour(c: string): void; shine(n: number): void; number(n: string): void };
 
 /** A pane with its frame and crossbars, facing the street. */
 function pane(g: THREE.Object3D, x: number, y: number, w: number, h: number, glass: THREE.Object3D[], z = 0.05) {
-  put(box(w + 0.18, h + 0.18, 0.09, '#ffffff'), x, y, z, g);
-  const p = put(box(w, h, 0.1, '#33507e', { rough: 0.25, r: 0.01 }), x, y, z + 0.012, g);
+  put(box(w + 0.16, h + 0.16, 0.08, FRAME, { r: 0.015 }), x, y, z, g);
+  const p = put(box(w, h, 0.1, '#33507e', { rough: 0.25, r: 0.01 }), x, y, z + 0.005, g);
   glass.push(p);
-  put(box(0.05, h, 0.12, '#ffffff', { r: 0.01 }), x, y, z + 0.012, g);
-  put(box(w, 0.05, 0.12, '#ffffff', { r: 0.01 }), x, y + h * 0.18, z + 0.012, g);
-  put(box(w + 0.3, 0.07, 0.2, '#fff8ea'), x, y - h / 2 - 0.1, z + 0.05, g);
+  if (w > 0.8) put(box(0.07, h, 0.12, FRAME, { r: 0.01 }), x, y, z + 0.005, g);
+  put(box(w + 0.26, 0.05, 0.18, '#d5d8dc', { r: 0.01 }), x, y - h / 2 - 0.1, z + 0.05, g);
 }
 function doorway(g: THREE.Object3D, x: number, colour: string) {
-  put(box(1.12, 2.12, 0.08, '#ffffff'), x, FLOORS[0] + 1.02, 0.05, g);
+  put(box(1.12, 2.12, 0.08, FRAME, { r: 0.015 }), x, FLOORS[0] + 1.02, 0.05, g);
   const door = put(box(0.92, 2.0, 0.12, colour), x, FLOORS[0] + 0.99, 0.07, g);
   put(box(0.42, 0.5, 0.03, '#ffe9a8', { r: 0.06 }), 0, 0.5, 0.06, door);
   for (const y of [-0.12, -0.6]) put(box(0.6, 0.36, 0.03, colour, { r: 0.04 }), 0, y, 0.055, door);
   put(ball(0.05, '#ffd34d', { rough: 0.3, metal: 0.4 }), 0.34, -0.02, 0.1, door);
-  put(box(1.5, 0.1, 0.62, '#fff8ea'), x, FLOORS[0] + 2.22, 0.3, g);
+  put(box(1.6, 0.1, 0.7, FRAME, { r: 0.015 }), x, FLOORS[0] + 2.24, 0.34, g);
   return door;
 }
-function rows(count: number, y: number, z: number, x0: number, x1: number, snow: number, list: { m: THREE.Matrix4; c: THREE.Color }[], base: THREE.Matrix4) {
-  const across = Math.round((x1 - x0) / 0.35);
-  const o = new THREE.Object3D();
-  for (let r = 0; r < count; r++) {
-    for (let i = 0; i < across; i++) {
-      const w = (x1 - x0) / across;
-      o.position.set(x0 + (i + 0.5) * w, y - (r + 0.5) * (LONG / count), z + 0.05);
-      o.rotation.set(0.14, 0, 0);
-      o.scale.set(w * 0.96, (LONG / count) * 1.22, 1);
-      o.updateMatrix();
-      const n = (i * 7 + r * 13 + Math.floor(x0 * 3)) % 4;
-      const c = new THREE.Color(TILE[(n + 4) % 4]);
-      // Snow lies thickest at the ridge and thins out downwards.
-      if (snow && ((i * 31 + r * 17) % 10) / 10 < snow * (1.35 - r / count)) c.set('#f6fbff');
-      list.push({ m: base.clone().multiply(o.matrix), c });
-    }
-  }
-}
-function tileMesh(list: { m: THREE.Matrix4; c: THREE.Color }[]) {
-  const src = box(1, 1, 0.07, '#fff', { r: 0.03 });
-  const inst = new THREE.InstancedMesh(src.geometry, new THREE.MeshStandardMaterial({ roughness: 0.7 }), list.length);
-  list.forEach(({ m, c }, i) => (inst.setMatrixAt(i, m), inst.setColorAt(i, c)));
-  inst.castShadow = inst.receiveShadow = true;
-  inst.computeBoundingSphere();
-  return inst;
-}
-
 /** What the front shows once it's folded open: the rooms go on, with the backs of the windows and the door. */
 function inside(g: THREE.Object3D, s: number) {
-  const [e, o] = FLOORS;
+  const [e, o, d] = FLOORS;
   const mid = (s * HALF) / 2;
   const wall = (y0: number, y1: number, c: string, foot: string) => {
     put(box(HALF - 0.16, y1 - y0, 0.02, c, { r: 0.005 }), mid, (y0 + y1) / 2, -0.03, g);
@@ -213,7 +203,8 @@ function inside(g: THREE.Object3D, s: number) {
   };
   const [low, high] = s < 0 ? ['#ffd977', '#a08cf0'] : ['#48beb1', '#a2def7'];
   wall(e, o - 0.16, low, '#fff8ea');
-  wall(o, EAVES - 0.14, high, '#fff8ea');
+  wall(o, d - 0.16, high, '#fff8ea');
+  wall(d, CEILING - 0.1, '#fbd9c4', '#fff8ea');
   const hole = (x: number, y: number, w: number, h: number) => {
     put(box(w + 0.18, h + 0.18, 0.05, '#ffffff', { r: 0.02 }), x, y, -0.05, g);
     put(box(w, h, 0.03, '#a9dcf5', { r: 0.01 }), x, y, -0.07, g);
@@ -228,89 +219,85 @@ function inside(g: THREE.Object3D, s: number) {
   };
   if (s < 0) {
     hole(-1.4, 1.42, 1.5, 1.2);
-    hole(-1.4, 3.95, 1.15, 1.25);
+    hole(-1.4, 3.95, 1.3, 1.25);
+    hole(-1.4, 6.35, 1.3, 1.25);
     picture(-2.4, 4.0, 0.34, 0.44, '#ffd23f', '#fff6e0', '#ff6f91');
     picture(-0.42, 4.15, 0.4, 0.34, '#ff6f91', '#e5f6ff', '#57b36a');
   } else {
-    hole(1.0, 3.95, 1.15, 1.25);
+    hole(1.3, 3.95, 1.3, 1.25);
+    hole(1.3, 6.35, 1.3, 1.25);
     hole(2.28, 1.6, 0.42, 0.9);
     put(box(1.12, 2.1, 0.05, '#ffffff'), 1.05, e + 1.03, -0.05, g);
-    put(box(0.92, 1.98, 0.05, '#2456a6'), 1.05, e + 0.99, -0.07, g);
+    const back = put(box(0.92, 1.98, 0.05, DOORS[0]), 1.05, e + 0.99, -0.07, g);
     put(ball(0.05, '#ffd34d'), 0.7, e + 0.95, -0.12, g);
     // Coats by the door, and a towel upstairs.
     put(box(0.36, 0.07, 0.05, WOOD), 0.27, 1.95, -0.06, g);
     put(box(0.2, 0.72, 0.13, '#ff8a3d', { r: 0.06 }), 0.2, 1.56, -0.12, g);
     put(box(0.15, 0.42, 0.11, '#ff6f91', { r: 0.05 }), 0.38, 1.71, -0.12, g);
-    put(box(0.5, 0.05, 0.06, '#c9d3de'), 2.15, 4.3, -0.1, g);
-    put(box(0.38, 0.72, 0.05, '#ffd23f', { r: 0.02 }), 2.15, 3.96, -0.13, g);
+    put(box(0.5, 0.05, 0.06, '#c9d3de'), 2.42, 4.3, -0.1, g);
+    put(box(0.38, 0.72, 0.05, '#ffd23f', { r: 0.02 }), 2.42, 3.96, -0.13, g);
+    return back;
   }
 }
 
-/** The front: two doors like a doll's house, and the roof's front half, which folds over the ridge. */
-export function front(parent: THREE.Object3D, now: Season): Front {
+/** The front: one big door like a doll's house, which swings over the neighbour's so the end wall stays in sight. */
+export function front(parent: THREE.Object3D): Front {
   const g = group(parent);
-  const skin = new THREE.MeshStandardMaterial({ color: FACADES[0], roughness: 0.82 });
   const glass: THREE.Object3D[] = [];
-  const leaves = [-1, 1].map((s) => {
-    const leaf = group(g, s * (HALF + 0.02), 0, FRONT + 0.01);
-    const inner = group(leaf, -s * (HALF + 0.02), 0, 0);
-    const x = s < 0 ? -HALF : 0.004;
-    const w = slab(rect(x, 0.02, HALF - 0.004, EAVES + 0.02), 0.1, skin);
-    inner.add(w);
-    const trim = group(inner);
-    put(box(HALF, 0.3, 0.14, '#8d8f9c'), (s * HALF) / 2, 0.15, 0.06, trim);
-    put(box(HALF, 0.12, 0.16, '#fff8ea'), (s * HALF) / 2, FLOORS[1] - 0.05, 0.07, trim);
-    put(box(HALF, 0.14, 0.2, '#fff8ea'), (s * HALF) / 2, EAVES - 0.06, 0.08, trim);
-    // Inside: a plain plastered wall.
-    put(box(HALF - 0.04, EAVES - 0.1, 0.02, '#fff3dc'), (s * HALF) / 2, EAVES / 2, -0.012, trim);
-    inside(trim, s);
-    return { leaf, inner, trim, s };
-  });
-  const [l, r] = leaves.map((x) => group(x.trim, 0, 0, 0.1));
-  pane(l, -1.4, 1.42, 1.5, 1.2, glass);
-  pane(l, -1.4, 3.95, 1.15, 1.25, glass);
-  pane(r, 1.0, 3.95, 1.15, 1.25, glass);
-  pane(r, 2.28, 1.6, 0.42, 0.9, glass);
+  const leaf = group(g);
+  const inner = group(leaf);
+  inner.add(slab(rect(-EDGE, 0.02, 2 * EDGE, CEILING - 0.225), 0.1, paint(PLASTER)));
+  const trim = group(inner);
+  put(box(2 * EDGE, 0.26, 0.05, '#a9adb6', { r: 0.01 }), 0, 0.15, 0.1, trim);
+  put(box(2 * EDGE - 0.04, CEILING - 0.3, 0.02, '#fff3dc'), 0, CEILING / 2, -0.012, trim);
+  // Where the wall between the rooms and the floors meets it.
+  put(box(0.1, FLOORS[2] - 0.2, 0.05, '#fff8ea', { r: 0.01 }), 0, FLOORS[2] / 2 + 0.1, -0.045, trim);
+  for (const y of [FLOORS[1], FLOORS[2]]) put(box(W, 0.16, 0.05, '#fff8ea', { r: 0.01 }), 0, y - 0.08, -0.045, trim);
+  inside(trim, -1);
+  const doorBack = inside(trim, 1)!;
+  const f = group(trim, 0, 0, 0.1);
+  pane(f, -1.4, 1.42, 1.6, 1.25, glass);
+  pane(f, 2.33, 1.6, 0.42, 0.9, glass);
+  for (const y of [3.95, 6.35]) for (const x of [-1.4, 1.3]) pane(f, x, y, 1.3, 1.25, glass);
   // A flower box under the big window.
-  put(box(1.6, 0.2, 0.26, WOOD), -1.4, 0.72, 0.2, l);
-  for (let i = 0; i < 7; i++) put(ball(0.1, ['#ff5d8f', '#ffd23f', '#ffffff'][i % 3]), -2.05 + i * 0.215, 0.87 + (i % 2) * 0.04, 0.22, l);
-  const door = doorway(r, 1.05, '#2456a6');
+  put(box(1.6, 0.2, 0.26, WOOD), -1.4, 0.68, 0.2, f);
+  for (let i = 0; i < 7; i++) put(ball(0.1, ['#ff5d8f', '#ffd23f', '#ffffff'][i % 3]), -2.05 + i * 0.215, 0.83 + (i % 2) * 0.04, 0.22, f);
+  const door = doorway(f, 1.05, DOORS[0]);
   const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.34));
-  put(plate, 1.86, 2.08, 0.075, r);
-  const lamp = put(ball(0.1, '#ffd98a'), 0.28, 2.0, 0.16, r);
+  put(plate, 1.9, 2.32, 0.075, f);
+  const lamp = put(ball(0.1, '#ffd98a'), 0.28, 2.0, 0.16, f);
   own(lamp);
-  put(cyl(0.12, 0.05, 0.08, '#2b2d42'), 0.28, 2.12, 0.16, r);
+  put(cyl(0.12, 0.05, 0.08, FRAME), 0.28, 2.12, 0.16, f);
+  // The panes stay apart so they can light up at night; so does the door's paint, which is a setting.
   for (const m of glass) m.removeFromParent();
-  // The panes stay apart so they can light up at night.
-  const shine = new THREE.MeshStandardMaterial({ color: '#33507e', roughness: 0.2, emissive: '#ffc766', emissiveIntensity: 0 });
-  leaves.forEach((leaf, i) => bakeKeeping(leaf.trim, i ? [door, lamp, plate] : []));
-  glass.forEach((m, i) => ((m as THREE.Mesh).material = shine, (i < 2 ? l : r).add(m)));
+  bakeKeeping(trim, [door, doorBack, lamp, plate]);
+  const shine = new THREE.MeshStandardMaterial({ color: '#4b6f9e', roughness: 0.2, emissive: '#ffc766', emissiveIntensity: 0 });
+  for (const m of glass) ((m as THREE.Mesh).material = shine), f.add(m);
+  const skin = new THREE.MeshStandardMaterial({ color: DOORS[0], roughness: 0.6 });
+  door.material = doorBack.material = skin;
+  for (const m of door.children as THREE.Mesh[]) if (m.position.y < 0 && m.position.x === 0) m.material = skin;
 
-  const flap = group(g, 0, RIDGE + 0.02, 0);
-  const lie = group(flap);
-  lie.rotation.x = -(Math.PI / 2 - SLOPE);
-  const under = slab(rect(-HALF - 0.14, -LONG, W + 0.28, LONG), 0.08, paint('#ffe3b5'));
-  under.position.z = -0.06;
-  lie.add(under);
-  const list: { m: THREE.Matrix4; c: THREE.Color }[] = [];
-  rows(10, 0.04, 0, -HALF - 0.14, HALF + 0.14, now === 'winter' ? 0.75 : 0, list, new THREE.Matrix4());
-  lie.add(tileMesh(list));
-  const edge = put(cyl(0.09, 0.09, W + 0.3, '#b54335'), 0, RIDGE + 0.04, 0, parent);
-  edge.rotation.z = Math.PI / 2;
-
+  let side: 1 | -1 = 1;
+  let open = 0;
+  const hang = () => {
+    leaf.position.set(-side * EDGE, 0, FACE);
+    inner.position.set(side * EDGE, 0, -0.1);
+    leaf.rotation.y = -side * open * 2.95;
+  };
+  hang();
   return {
     group: g,
     lamp,
     door,
     set(t) {
-      // The roof first, then the doors: t from 0 (shut) to 1.
-      const roof = Math.min(1, t / 0.62);
-      const walls = Math.max(0, (t - 0.3) / 0.7);
-      flap.rotation.x = -roof * 4.62;
-      flap.visible = roof < 0.995;
-      for (const { leaf, s } of leaves) leaf.rotation.y = s * walls * 3.0;
-      shine.userData.shut = 1 - walls;
-      shine.emissiveIntensity = (shine.userData.night ?? 0) * (1 - walls);
+      open = t;
+      hang();
+      shine.userData.shut = 1 - t;
+      shine.emissiveIntensity = (shine.userData.night ?? 0) * (1 - t);
+    },
+    end(s) {
+      side = s;
+      hang();
     },
     /** Someone's at home: the shut front's windows light up. */
     shine(n) {
@@ -350,45 +337,91 @@ function bakeKeeping(g: THREE.Object3D, keep: THREE.Object3D[]) {
   keep.forEach((k, i) => homes[i].add(k));
 }
 
-/** The houses on both sides, as far as the widest screen looks. */
-function neighbours(parent: THREE.Object3D, now: Season, count: number) {
+/** What the end wall shows: windows on every floor, outside and (painted like the front's back) inside. */
+function endWall(parent: THREE.Object3D, side: 1 | -1, shine: THREE.Material) {
   const g = group(parent);
+  const out = group(g, side * EDGE, 0, 0);
+  out.rotation.y = (side * Math.PI) / 2;
   const glass: THREE.Object3D[] = [];
-  const list: { m: THREE.Matrix4; c: THREE.Color }[] = [];
-  const slope = new THREE.Matrix4().makeRotationX(-(Math.PI / 2 - SLOPE)).setPosition(0, RIDGE + 0.02, 0);
-  for (let k = -count; k <= count; k++) {
-    if (!k) continue;
-    const x = k * (W + 0.14);
-    const h = group(g, x, 0, 0);
-    const c = NEXT_DOOR[(k + 40) % NEXT_DOOR.length];
-    const flip = k % 2 ? 1 : -1;
-    put(box(W + 0.13, EAVES + 0.05, FRONT - BACK, c), 0, (EAVES + 0.05) / 2, 0, h);
-    put(box(W + 0.13, 0.3, 0.1, '#8d8f9c'), 0, 0.15, FRONT, h);
-    put(box(W + 0.13, 0.14, 0.16, '#fff8ea'), 0, EAVES - 0.06, FRONT + 0.05, h);
-    // The roof's body.
-    const body = slab([[-FRONT, EAVES - 0.1], [FRONT, EAVES - 0.1], [0, RIDGE - 0.06]], W + 0.13, paint('#b54335'));
-    body.rotation.y = Math.PI / 2;
-    put(body, -(W + 0.13) / 2, 0, 0, h);
-    const f = group(h, 0, 0, FRONT);
-    pane(f, -1.4 * flip, 1.42, 1.5, 1.2, glass);
-    pane(f, -1.4 * flip, 3.95, 1.15, 1.25, glass);
-    pane(f, 1.2 * flip, 3.95, 1.15, 1.25, glass);
-    doorway(f, 1.05 * flip, ['#8a4fbf', '#2f8f6b', '#c8553d', '#2456a6'][(k + 40) % 4]);
-    put(box(0.6, 1.3, 0.6, '#a86b55'), 1.7 * flip, RIDGE + 0.05, -0.5, h);
-    put(box(1.5, 0.2, 0.7, now === 'winter' ? '#f6fbff' : '#4d9a4f', { r: 0.1 }), -1.4 * flip, 0.35, 1.1, f);
-    rows(10, 0.04, 0, x - W / 2 - 0.07, x + W / 2 + 0.07, now === 'winter' ? 0.75 : 0, list, slope);
+  const within = group(g, side * (HALF - 0.01), 0, 0);
+  within.rotation.y = (-side * Math.PI) / 2;
+  for (const fl of FLOORS) {
+    for (const { z, w, h, y } of END) {
+      pane(out, -side * z, fl + y, w, h, glass, 0.03);
+      put(box(w + 0.16, h + 0.16, 0.05, '#ffffff', { r: 0.02 }), side * z, fl + y, 0.02, within);
+      put(box(w, h, 0.05, '#a9dcf5', { r: 0.01 }), side * z, fl + y, 0.03, within);
+      if (w > 0.8) put(box(0.06, h, 0.06, '#ffffff', { r: 0.01 }), side * z, fl + y, 0.035, within);
+      put(box(w + 0.26, 0.06, 0.16, '#fff8ea', { r: 0.02 }), side * z, fl + y - h / 2 - 0.1, 0.07, within);
+    }
   }
-  for (const m of glass) (m.updateWorldMatrix(true, false), m.matrixWorld.decompose(m.position, m.quaternion, m.scale), m.removeFromParent());
+  put(box(FACE - REAR, 0.26, 0.05, '#a9adb6', { r: 0.01 }), (-side * (FACE + REAR)) / 2, 0.13, 0.01, out);
+  for (const m of glass) m.removeFromParent();
   bake(g);
-  g.add(tileMesh(list));
-  // Some are at home, some aren't.
-  const shines = [0, 1].map((i) => new THREE.MeshStandardMaterial({ color: i ? '#33507e' : '#3b5d8f', roughness: 0.25, emissive: i ? '#ffc766' : '#ff9d5c', emissiveIntensity: 0 }));
-  shines.forEach((m, s) => {
-    const some = group(g);
-    glass.forEach((q, i) => (i * 7) % 5 > 1 === !!s && some.add(q));
-    const one = bake(some);
-    if (one) one.material = m;
-  });
+  const panes = group(g, side * EDGE, 0, 0);
+  panes.rotation.y = out.rotation.y;
+  for (const m of glass) ((m as THREE.Mesh).material = shine), panes.add(m);
+  return g;
+}
+
+/** A block, or what's left of ours: `count` white houses from x0 on, all with their own door. */
+function row(parent: THREE.Object3D, x0: number, count: number, now: Season, glass: THREE.Object3D[], salt: number, ends: number[]) {
+  const g = group(parent);
+  const w = 2 * EDGE;
+  const deep = FACE - REAR;
+  for (let k = 0; k < count; k++) {
+    const h = group(g, x0 + (k + 0.5) * w, 0, 0);
+    const n = k + salt;
+    const flip = n % 2 ? -1 : 1;
+    put(box(w, CEILING, deep, NEXT[n % 3], { r: 0.005 }), 0, CEILING / 2, (FACE + REAR) / 2, h);
+    const f = group(h, 0, 0, FACE);
+    put(box(w, 0.26, 0.05, '#a9adb6', { r: 0.01 }), 0, 0.15, 0, f);
+    pane(f, -1.4 * flip, 1.42, 1.6, 1.25, glass);
+    pane(f, 2.33 * flip, 1.6, 0.42, 0.9, glass);
+    for (const y of [3.95, 6.35]) for (const x of [-1.4, 1.3]) pane(f, x * flip, y, 1.3, 1.25, glass);
+    doorway(f, 1.05 * flip, ['#2f6f8f', '#5b7f5a', '#b5533c', '#3f4f7a', '#d9a62e'][n % 5]);
+    // The garden side.
+    const b = group(h, 0, 0, REAR);
+    b.rotation.y = Math.PI;
+    pane(b, 1.2 * flip, 1.35, 1.9, 1.9, glass, 0.03);
+    pane(b, -1.4 * flip, 1.6, 1.05, 0.95, glass, 0.03);
+    for (const y of [3.95, 6.35]) for (const x of [-1.4, 1.4]) pane(b, x, y, 1.2, 1.1, glass, 0.03);
+    put(cyl(0.12, 0.12, 0.75, '#b9c0c9', { metal: 0.3, rough: 0.4 }), 1.6 * flip, ROOF + 0.2, -0.7, h);
+  }
+  const x1 = x0 + count * w;
+  // Pipes down between the houses.
+  for (let k = 0; k <= count; k++) if (k || x0 > 0) put(cyl(0.045, 0.045, CEILING, FRAME, { n: 10 }), x0 + k * w + (k === count && x0 > 0 ? -0.12 : k ? 0 : 0.12), CEILING / 2, FACE + 0.06, g);
+  for (const q of ends) {
+    const e = group(g, q > 0 ? x1 : x0, 0, 0);
+    e.rotation.y = (q * Math.PI) / 2;
+    for (const fl of FLOORS) for (const { z, w: a, h, y } of END) pane(e, -q * z, fl + y, a, h, glass, 0.03);
+  }
+  flatRoof(g, x0, x1, now, NEXT[1], Array.from({ length: count - 1 }, (_, k) => x0 + (k + 1) * w));
+  return g;
+}
+
+function blocks(own_: THREE.Object3D, beside: THREE.Object3D, now: Season, wide: boolean) {
+  const shines = [0, 1].map((i) => new THREE.MeshStandardMaterial({ color: i ? '#4b6f9e' : '#557aa8', roughness: 0.25, emissive: i ? '#ffc766' : '#ff9d5c', emissiveIntensity: 0 }));
+  const build = (parent: THREE.Object3D, x0: number, count: number, salt: number, ends: number[]) => {
+    const glass: THREE.Object3D[] = [];
+    const g = row(parent, x0, count, now, glass, salt, ends);
+    g.updateMatrixWorld(true);
+    for (const m of glass) (m.matrixWorld.decompose(m.position, m.quaternion, m.scale), m.removeFromParent());
+    bake(g);
+    // Some are at home, some aren't.
+    shines.forEach((m, s) => {
+      const some = group(g);
+      glass.forEach((q, i) => (i * 7) % 5 > 1 === !!s && some.add(q));
+      const one = bake(some);
+      if (one) one.material = m;
+    });
+  };
+  // The three on our left, then a gap and the next block; on our right a gap and more of them.
+  build(own_, EDGE - BLOCK, 3, 1, [-1]);
+  build(beside, EDGE + GAP, 4, 2, [-1, 1]);
+  if (wide) {
+    build(own_, EDGE - 2 * BLOCK - GAP, 4, 0, [1]);
+    build(beside, EDGE + 2 * GAP + BLOCK, 4, 3, [-1]);
+  }
   return (night: number) => shines.forEach((m, i) => (m.emissiveIntensity = night * (i ? 1.1 : 0.25)));
 }
 
@@ -400,71 +433,141 @@ function tree(parent: THREE.Object3D, x: number, z: number, size: number, now: S
   for (const [i, [a, b, c, r]] of ([[0, 1.9, 0, 0.75], [0.5, 1.6, 0.2, 0.5], [-0.5, 1.65, -0.1, 0.55], [0.1, 2.5, 0, 0.48]] as const).entries()) put(ball(r, leaf[i % 2]), a, b, c, g);
 }
 
-function street(parent: THREE.Object3D, now: Season) {
-  const g = group(parent);
-  const wide = 90;
+type Set = { all: THREE.Group; beside: THREE.Group; behind: THREE.Group; across: THREE.Group };
+/** The ground and what grows on it. `mine` is ours and is never mirrored. */
+function street(mine: THREE.Object3D, { all, beside: side, behind, across }: Set, now: Season, far: boolean) {
+  const beside = group(side);
+  const g = group(all);
+  const wide = 130;
   const lawn = { winter: '#eef6fb', spring: '#8ccf5f', summer: '#74bd52', autumn: '#a9b552' }[now];
   const deep = { winter: '#dbe9f3', spring: '#79bf55', summer: '#62ad4b', autumn: '#97a548' }[now];
-  put(box(wide, 0.4, 14, lawn, { r: 0.01 }), 0, -0.2, -6.9, g);
-  put(box(wide, 0.4, 2.7, lawn, { r: 0.01 }), 0, -0.2, 3.15, g);
-  put(box(wide, 0.36, 1.1, now === 'winter' ? '#e3e8ee' : '#d9d3c7', { r: 0.01 }), 0, -0.2, 5.05, g);
+  const stone = now === 'winter' ? '#e3e8ee' : '#d9d3c7';
+  put(box(wide, 0.4, 18, lawn, { r: 0.01 }), 0, -0.2, -8.9, g);
+  put(box(wide, 0.4, 4.5, lawn, { r: 0.01 }), 0, -0.2, 2.25, g);
+  put(box(wide, 0.36, 1.1, stone, { r: 0.01 }), 0, -0.2, 5.05, g);
   put(box(wide, 0.34, 0.16, '#b9b4ac', { r: 0.02 }), 0, -0.18, 5.68, g);
   put(box(wide, 0.3, 4.2, '#5d6172', { r: 0.01 }), 0, -0.25, 7.85, g);
-  put(box(wide, 0.36, 14, deep, { r: 0.01 }), 0, -0.22, 16.95, g);
-  for (let i = -14; i <= 14; i++) put(box(1.3, 0.02, 0.12, '#f4f1e4', { r: 0.005 }), i * 3, -0.092, 7.85, g);
-  for (let k = -6; k <= 6; k++) {
-    const x = k * (W + 0.14);
-    const door = k === 0 ? 1.05 : 1.05 * (k % 2 ? 1 : -1);
-    for (let i = 0; i < 4; i++) put(box(0.95, 0.06, 0.52, i % 2 ? '#e9dfcb' : '#ddd1ba', { r: 0.02 }), x + door, 0.01, 2.2 + i * 0.62, g);
-    put(box(1.0, 0.16, 0.6, '#c9c4ba'), x + door, 0.08, FRONT + 0.32, g);
-    // The hedge between two gardens.
-    put(box(0.3, 0.55, 2.3, deep, { r: 0.12 }), x - W / 2 - 0.07, 0.26, 3.2, g);
+  put(box(wide, 0.36, 20, deep, { r: 0.01 }), 0, -0.22, 19.95, g);
+  for (let i = -20; i <= 20; i++) put(box(1.3, 0.02, 0.12, '#f4f1e4', { r: 0.005 }), i * 3, -0.092, 7.85, g);
+
+  const path = (at: THREE.Object3D, x: number) => {
+    for (let i = 0; i < 4; i++) put(box(0.95, 0.06, 0.52, i % 2 ? '#e6e3dc' : '#d8d4ca', { r: 0.02 }), x, 0.01, 2.35 + i * 0.6, at);
+    put(box(1.2, 0.16, 0.7, '#c3c5c9'), x, 0.08, FACE + 0.35, at);
+  };
+  const w = 2 * EDGE;
+  /** One house's gardens, front and back; `salt` is the one row() used, so the path meets the door. */
+  const plot = (at: THREE.Object3D, x: number, n: number, own_ = false) => {
+    if (!own_) path(at, x + 1.05 * (n % 2 ? -1 : 1));
+    put(box(4.6, 0.08, 1.7, own_ ? '#dccfb8' : '#d3cfc6', { r: 0.02 }), x, 0.0, REAR - 0.95, at);
+  };
+  const hedge = (at: THREE.Object3D, x: number, front = true) => {
+    // It starts far enough out for our front to swing past.
+    if (front) put(box(0.3, 0.55, 1.35, deep, { r: 0.12 }), x, 0.26, 3.75, at);
+    put(box(0.3, 0.95, 5.2, deep, { r: 0.12 }), x, 0.46, REAR - 3.0, at);
+  };
+  path(mine, 1.05);
+  const left = group(all);
+  plot(left, 0, 0, true);
+  for (let k = 0; k < 3; k++) (plot(left, EDGE - BLOCK + (k + 0.5) * w, k + 1), hedge(left, EDGE - BLOCK + (k + 1) * w));
+  hedge(left, EDGE - BLOCK - 0.4);
+  put(box(BLOCK + 0.8, 0.95, 0.3, deep, { r: 0.12 }), EDGE - BLOCK / 2, 0.46, REAR - 5.6, left);
+  // The side garden: a way round to the back, flowers along the wall, and a hedge to the next block.
+  for (let i = 0; i < 9; i++) put(box(0.8, 0.06, 0.5, i % 2 ? '#e6e3dc' : '#d8d4ca', { r: 0.02 }), EDGE + 1.35, 0.01, 4.15 - i * 0.78, left);
+  for (let i = 0; i < 6; i++) {
+    const z = 1.5 - i * 0.62;
+    put(ball(0.24, now === 'winter' ? '#e6f0f8' : deep), EDGE + 0.34, 0.16, z, left);
+    if (now !== 'winter') for (const [a, b, c] of [[0.1, 0.34, 0.08], [-0.05, 0.38, -0.08], [0.18, 0.24, -0.1]]) put(ball(0.07, ['#8fb6ff', '#ff9ec2', '#ffffff'][i % 3]), EDGE + 0.34 + a, b, z + c, left);
   }
+  put(box(0.3, 0.55, 1.35, deep, { r: 0.12 }), EDGE + 4.6, 0.26, 3.75, left);
+  for (let k = 0; k < 4; k++) (plot(beside, EDGE + GAP + (k + 0.5) * w, k + 2), hedge(beside, EDGE + GAP + (k + 1) * w));
+  if (far) for (let k = 0; k < 4; k++) (plot(beside, EDGE + 2 * GAP + BLOCK + (k + 0.5) * w, k + 3), plot(left, EDGE - 2 * BLOCK - GAP + (k + 0.5) * w, k), hedge(left, EDGE - 2 * BLOCK - GAP + k * w));
+  // Our terrace: a table, two chairs, a parasol folded for the winter.
+  const t = group(mine, -1.2, 0, REAR - 1.05);
+  put(cyl(0.45, 0.45, 0.05, '#ffffff', { n: 28 }), 0, 0.62, 0, t);
+  put(cyl(0.04, 0.22, 0.6, FRAME), 0, 0.32, 0, t);
+  for (const q of [-1, 1]) (put(box(0.42, 0.06, 0.42, '#ff8a3d'), q * 0.8, 0.38, 0, t), put(box(0.06, 0.5, 0.42, '#ff8a3d'), q * 1.0, 0.62, 0, t), put(box(0.3, 0.36, 0.3, FRAME), q * 0.8, 0.19, 0, t));
+  put(cyl(0.025, 0.025, 2.2, WOOD, { n: 8 }), 0, 1.4, 0, t);
+  if (now === 'winter') put(cone(0.13, 1.1, '#f4b81f'), 0, 2.0, 0, t);
+  else put(cone(1.1, 0.42, '#f4b81f', 8), 0, 2.4, 0, t);
   // Where the bins stand.
-  put(box(2.35, 0.05, 0.85, '#cfc6b4', { r: 0.02 }), -1.55, 0.01, 3.55, g);
-  for (const [x, z, s] of [[-9.2, 5, 1.1], [8.3, 5, 1.25], [-20, 5, 1.3], [19.5, 5, 1.1], [-31, 5, 1.2], [30, 5, 1.2], [-2.8, -6, 1.7], [3.6, -7, 1.9], [0.6, -9, 1.6], [-8, -7, 1.8], [9, -8, 2], [-15, -8, 2], [16, -7, 1.8]] as const) tree(g, x, z, s, now);
-  // Hills far behind the row.
+  put(box(2.35, 0.05, 0.85, '#cfc6b4', { r: 0.02 }), -1.55, 0.01, 3.55, mine);
+
+  for (const [x, z, s] of [[-9.4, 5, 1.1], [-21, 5, 1.3], [-33, 5, 1.2]] as const) tree(left, x, z, s, now);
+  for (const [x, z, s] of [[8.6, 4.2, 1.2], [20, 5, 1.1], [31, 5, 1.2], [6.9, -3.4, 1.35]] as const) tree(beside, x, z, s, now);
   const hill = { winter: ['#dfeaf6', '#cfdff0'], spring: ['#8fcb8a', '#7dbd86'], summer: ['#7fc27a', '#6db27a'], autumn: ['#d3b26a', '#c39a5c'] }[now];
-  for (let i = -6; i <= 6; i++) {
-    const h = put(ball(9, hill[(i + 6) % 2]), i * 9.5, -6.4 + ((i * i) % 3), -26, g);
-    h.scale.set(1.15, 1, 0.3);
-    h.castShadow = false;
-  }
-  bake(g);
+  const hills = (at: THREE.Object3D, z: number) => {
+    for (let i = -7; i <= 7; i++) {
+      const h = put(ball(9, hill[(i + 7) % 2]), i * 9.5, -6.4 + ((i * i) % 3), z, at);
+      h.scale.set(1.15, 1, 0.3);
+      h.castShadow = false;
+    }
+  };
+  for (const [x, z, s] of [[-3.4, -9.6, 1.9], [3.2, -10, 2.1], [-9, -9.8, 1.8], [8.6, -9.5, 2.1], [-15, -10, 2], [15, -9, 1.9], [-24, -10, 2], [24, -10, 2]] as const) tree(behind, x, z, s, now);
+  hills(behind, -28);
+  for (const [x, z, s] of [[-3, 13, 1.6], [4, 14, 1.9], [-9, 14, 1.8], [10, 13, 1.7], [-16, 14, 2], [17, 14, 2]] as const) tree(across, x, z, s, now);
+  hills(across, 28);
   // Street lamps.
   const glow = new THREE.MeshStandardMaterial({ color: '#fff3cf', emissive: '#ffcf7a', emissiveIntensity: 0 });
-  for (const x of [-3.9, 12.5, -16, 25, -28]) {
-    const l = group(parent, x, 0, 5.45);
+  const lights = group(all);
+  const posts = group(all);
+  for (const x of [-4.1, -16, -28, 12.5, 25]) {
+    const l = group(x > 0 ? beside : posts, x, 0, 5.45);
     put(cyl(0.045, 0.06, 3.1, '#37405a'), 0, 1.55, 0, l);
     put(box(0.34, 0.08, 0.34, '#37405a'), 0, 3.3, 0, l);
-    const b = put(box(0.24, 0.28, 0.24, '#fff'), 0, 3.12, 0, l);
+    const b = put(box(0.24, 0.28, 0.24, '#fff'), x, 3.12, 5.45, x > 0 ? beside : lights);
     b.material = glow;
     b.castShadow = false;
   }
+  for (const q of [g, left, posts, beside, behind, across]) bake(q);
   return (night: number) => (glow.emissiveIntensity = night * 1.6);
 }
 
-/** The chimney; its mouth is where the smoke comes from. */
-export const CHIMNEY = new THREE.Vector3(-1.9, RIDGE + 0.85, -0.55);
+/** The flue on the roof; its mouth is where the smoke comes from. */
+export const CHIMNEY = new THREE.Vector3(-1.9, ROOF + 0.72, -0.55);
 
-export function shell(scene: THREE.Object3D, now: Season, reach: number) {
+const smooth = (x: number, a: number, b: number) => THREE.MathUtils.smoothstep(x, a, b);
+
+export function shell(scene: THREE.Object3D, now: Season, wide: boolean) {
   const home = group(scene);
   interior(home);
-  back(home);
-  const flue = group(home);
-  put(box(0.62, 1.4, 0.62, '#b9705a'), CHIMNEY.x, RIDGE, CHIMNEY.z, flue);
-  put(box(0.74, 0.14, 0.74, '#fff8ea'), CHIMNEY.x, RIDGE + 0.72, CHIMNEY.z, flue);
-  bake(flue);
-  const f = front(home, now);
-  const lit = [neighbours(scene, now, reach), street(scene, now)];
+  garden(home);
+  const top = group(home);
+  flatRoof(top, -EDGE, EDGE, now, PLASTER);
+  put(cyl(0.15, 0.15, 0.95, '#b9c0c9', { metal: 0.3, rough: 0.4 }), CHIMNEY.x, ROOF + 0.25, CHIMNEY.z, top);
+  put(cyl(0.21, 0.21, 0.06, FRAME), CHIMNEY.x, ROOF + 0.72, CHIMNEY.z, top);
+  bake(top);
+  const f = front(home);
+  const shine = new THREE.MeshStandardMaterial({ color: '#4b6f9e', roughness: 0.2, emissive: '#ffc766', emissiveIntensity: 0 });
+  const walls = ([1, -1] as const).map((s) => ({ s, g: endWall(home, s, shine) }));
+
+  const all = group(scene);
+  const set: Set = { all, beside: group(all), behind: group(all), across: group(all) };
+  const mine = group(scene);
+  const lit = [blocks(all, set.beside, now, wide), street(mine, set, now, wide)];
+  bake(mine);
   return {
     home,
     front: f,
+    /** Which end of the block is ours. */
+    end(side: 1 | -1) {
+      all.scale.x = side;
+      f.end(side);
+      for (const w of walls) w.g.visible = w.s === side;
+    },
+    /** Whoever walks round the house (`a`, 0 in front of it, π behind) looks past what stands in the way:
+     *  it sinks into the ground and comes up again, like the scenery of a toy theatre. */
+    walk(a: number) {
+      const down = (o: THREE.Object3D, k: number) => ((o.position.y = -k * 13), (o.visible = k < 0.995));
+      down(set.beside, smooth(a, 0.7, 1.05) * (1 - smooth(a, 2.1, 2.45)));
+      down(set.behind, smooth(a, 1.35, 1.8));
+      down(set.across, 1 - smooth(a, 1.45, 1.9));
+    },
     night(n: number) {
       for (const l of lit) l(n);
       const lamp = f.lamp.material as THREE.MeshStandardMaterial;
       lamp.emissive.set('#ffb84d');
       lamp.emissiveIntensity = n * 1.6;
+      shine.emissiveIntensity = n * 0.95;
       f.shine(n);
     },
   };

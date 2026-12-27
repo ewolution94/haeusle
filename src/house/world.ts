@@ -6,7 +6,7 @@ import { Bits, box, bake, ball, clamp, ease, group, mix, Motion, put } from './k
 import { cat } from './cat.ts';
 import { Noise, type Sound } from './noise.ts';
 import { rooms } from './rooms.ts';
-import { CHIMNEY, RIDGE, shell } from './shell.ts';
+import { BLOCK, CHIMNEY, EDGE, GAP, ROOF, shell } from './shell.ts';
 import { light, season } from './sky.ts';
 import { board, things, type Look, type Stage, type Thing } from './things.ts';
 import { treasures } from './treasures.ts';
@@ -17,10 +17,13 @@ export type Pick = { slot: Slot } | { gift: true } | { house: true } | { nothing
 export type Daylight = 'real' | 'day' | 'night';
 type Insets = { top: number; right: number; bottom: number; left: number };
 
-const TALL = 9.7;
-const WIDE = 6.3;
+const TALL = 9.3;
+const WIDE = 6.7;
 const FOV = 24;
-const HOME = { yaw: 0.3, pitch: 0.17, at: new THREE.Vector3(0, 4.35, 0) };
+const AT = new THREE.Vector3(0, 4.15, 0);
+/** Shut, the house shows its corner; open, one looks into the rooms. Both towards the end wall's side. */
+const SHUT = { yaw: 0.56, pitch: 0.16, x: 0.3, near: 1.06 };
+const OPEN = { yaw: 0.22, pitch: 0.17, x: 0.12, near: 1 };
 
 export class World {
   readonly motion = new Motion();
@@ -55,8 +58,10 @@ export class World {
   #gift: HTMLElement | undefined;
   #size = { w: 1, h: 1 };
   #insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
-  #pose = { yaw: 0.95, pitch: 0.1, near: 1.5, at: new THREE.Vector3(0, 4.35, 0) };
-  #want = { yaw: HOME.yaw, pitch: HOME.pitch, near: 1, at: HOME.at.clone() };
+  #pose = { yaw: 0.95, pitch: 0.1, near: 1.5, at: AT.clone() };
+  #want = { yaw: SHUT.yaw, pitch: SHUT.pitch, near: SHUT.near, at: AT.clone().setX(SHUT.x) };
+  /** Which end of the block the house stands at: 1 right, -1 left. */
+  #end: 1 | -1 = 1;
   #zoomed = false;
   #front = 0;
   #light: Daylight = 'real';
@@ -86,7 +91,7 @@ export class World {
     const now = season(Date.now());
     const phone = Math.min(screen.width, screen.height) < 600;
     const street = group(this.#scene);
-    this.#house = shell(this.#scene, now, phone ? 3 : 7);
+    this.#house = shell(this.#scene, now, !phone);
     const { home } = this.#house;
     this.#rooms = rooms(home);
 
@@ -97,7 +102,7 @@ export class World {
     sun.shadow.bias = -0.0006;
     sun.shadow.normalBias = 0.03;
     const c = sun.shadow.camera;
-    (c.left = -11), (c.right = 11), (c.top = 10), (c.bottom = -8), (c.near = 2), (c.far = 40);
+    (c.left = -13), (c.right = 13), (c.top = 10), (c.bottom = -8), (c.near = 2), (c.far = 40);
     sun.target.position.set(0, 3.2, 0);
     this.#fill.position.set(2.5, 5, 14);
     this.#fill.target.position.set(0, 3, 0);
@@ -180,7 +185,16 @@ export class World {
     this.#paused = v;
     this.#run();
   }
-  facade(colour: string, number: string) {
+  facade(colour: string, number: string, end: 'left' | 'right') {
+    const side = end === 'left' ? -1 : 1;
+    if (side !== this.#end) {
+      this.#end = side;
+      this.#pose.yaw *= -1;
+      this.#want.yaw *= -1;
+      this.#want.at.x *= -1;
+    }
+    this.#house.end(side);
+    (this.#weather.material as THREE.ShaderMaterial).uniforms.side.value = side;
     this.#house.front.colour(colour);
     this.#house.front.number(number);
     this.#dirty();
@@ -197,7 +211,6 @@ export class World {
     this.#scene.fog!.color.set(l.low);
     // By night a little warmer than the sky, or the front's colour would drown in blue.
     this.#fill.color.set(l.sky).lerp(new THREE.Color('#ffe2c4'), l.lamps * 0.65);
-    this.#fill.intensity = mix(1.5, 1.05, l.lamps);
     this.#lit = l.lamps;
     this.#glow();
     this.#rooms.night(l.lamps);
@@ -213,7 +226,7 @@ export class World {
   }
   /** The rooms' lamps, which light the street only once the front is open. */
   #glow() {
-    for (const p of this.#lamps) p.intensity = this.#lit * mix(0, 5, this.#front);
+    for (const p of this.#lamps) p.intensity = this.#lit * mix(0, 5, Math.max(this.#front, clamp(-Math.cos(this.#pose.yaw) * 2)));
   }
   sound(name: Sound) {
     this.noise.play(name);
@@ -222,6 +235,7 @@ export class World {
   async open(yes: boolean) {
     if (this.isOpen === yes) return;
     this.isOpen = yes;
+    if (!this.#zoomed) this.look();
     this.noise.play('creak');
     const from = this.#front;
     const to = yes ? 1 : 0;
@@ -237,8 +251,11 @@ export class World {
   look(slot?: Slot) {
     const t = slot && this.#things.get(slot);
     this.#zoomed = !!t;
-    if (t) Object.assign(this.#want, { at: t.focus.clone(), near: t.near, yaw: 0.14, pitch: 0.15 });
-    else Object.assign(this.#want, { at: HOME.at.clone(), near: 1, yaw: HOME.yaw, pitch: HOME.pitch });
+    if (t) Object.assign(this.#want, { at: t.focus.clone(), near: t.near, yaw: 0.14 * this.#end, pitch: 0.15 });
+    else {
+      const h = this.isOpen ? OPEN : SHUT;
+      Object.assign(this.#want, { at: AT.clone().setX(h.x * this.#end), near: h.near, yaw: h.yaw * this.#end, pitch: h.pitch });
+    }
     this.#dirty();
   }
   /** The page hears when the view goes near or back out. */
@@ -300,13 +317,13 @@ export class World {
     const look = { winter: ['#ffffff', 0.55, 0.075, 1], spring: ['#ffb3cf', 0.5, 0.085, 0.3], summer: ['#fff27a', -0.05, 0.075, 0.22], autumn: ['#ee8a33', 0.75, 0.12, 0.35] }[now] as [string, number, number, number];
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
-      uniforms: { t: { value: 0 }, colour: { value: new THREE.Color(look[0]) }, fall: { value: look[1] }, size: { value: look[2] }, some: { value: look[3] }, scale: { value: 1 }, glow: { value: now === 'summer' ? 1 : 0 }, night: { value: 0 } },
-      // Nothing falls through the roofs: the row of houses is left out.
-      vertexShader: `attribute float r; uniform float t, fall, size, scale, some, glow, night; varying float a;
+      uniforms: { side: { value: 1 }, t: { value: 0 }, colour: { value: new THREE.Color(look[0]) }, fall: { value: look[1] }, size: { value: look[2] }, some: { value: look[3] }, scale: { value: 1 }, glow: { value: now === 'summer' ? 1 : 0 }, night: { value: 0 } },
+      // Nothing falls through the roofs: the blocks are left out, the gaps between them aren't.
+      vertexShader: `attribute float r; uniform float side, t, fall, size, scale, some, glow, night; varying float a;
         void main() { vec3 p = position; float v = fall * (0.6 + r);
           p.y = mod(p.y - t * v, 15.0); p.x += sin(t * (0.5 + r) + r * 40.0) * 0.6; p.z += cos(t * 0.4 + r * 25.0) * 0.4;
-          float roof = 7.9 - max(0.0, abs(p.z) - 0.2) * 0.95;
-          a = (r < some ? 1.0 : 0.0) * (abs(p.z) < 2.3 && p.y < roof ? 0.0 : 1.0) * smoothstep(0.0, 0.5, p.y) * smoothstep(15.0, 13.5, p.y);
+          bool house = mod(p.x * side - ${EDGE.toFixed(2)}, ${(BLOCK + GAP).toFixed(2)}) > ${GAP.toFixed(2)} && abs(p.z) < 2.15 && p.y < ${ROOF.toFixed(2)};
+          a = (r < some ? 1.0 : 0.0) * (house ? 0.0 : 1.0) * smoothstep(0.0, 0.5, p.y) * smoothstep(15.0, 13.5, p.y);
           if (glow > 0.5) { p.y = mod(position.y, 3.0) + sin(t + r * 60.0) * 0.4 + 0.5; a *= night * max(0.0, sin(t * 1.7 + r * 90.0)); }
           vec4 q = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * q; gl_PointSize = a > 0.0 ? size * (0.6 + r * 0.8) * scale / -q.z : 0.0; }`,
       fragmentShader: `uniform vec3 colour; varying float a; void main() { float d = length(gl_PointCoord - 0.5); if (d > 0.5 || a < 0.01) discard; gl_FragColor = vec4(colour, a * smoothstep(0.5, 0.3, d) * 0.95); }`,
@@ -364,6 +381,11 @@ export class World {
     const far = Math.max(TALL / (2 * half * freeH), WIDE / (2 * half * this.#cam.aspect * freeW)) * p.near + 1.8;
     this.#cam.position.set(p.at.x + Math.sin(p.yaw) * Math.cos(p.pitch) * far, p.at.y + Math.sin(p.pitch) * far, p.at.z + Math.cos(p.yaw) * Math.cos(p.pitch) * far);
     this.#cam.lookAt(p.at);
+    // The soft light walks along, and what stands between the eye and the house makes way.
+    this.#fill.position.set(Math.sin(p.yaw + 0.18) * 14, 5, Math.cos(p.yaw + 0.18) * 14);
+    this.#fill.intensity = mix(1.5, 1.05, this.#lit) * (1 + 0.75 * clamp(1.1 - Math.cos(p.yaw)));
+    this.#house.walk(Math.max(0, p.yaw * this.#end));
+    this.#glow();
     return Math.abs(q.yaw - p.yaw) + Math.abs(q.pitch - p.pitch) + Math.abs(q.near - p.near) + q.at.distanceTo(p.at) > 0.004;
   }
   #v = new THREE.Vector3();
@@ -420,8 +442,12 @@ export class World {
   #draw() {
     if (this.#count++ % (this.motion.busy ? 1 : 4) === 0) this.#gl.shadowMap.needsUpdate = true;
     this.#gl.render(this.#scene, this.#cam);
-    for (const [slot, el] of this.#bubbles) this.#pin(el, this.#things.get(slot)!.anchor, slot.startsWith('bin-') || this.#front > 0.8);
-    if (this.#gift) this.#pin(this.#gift, this.#v.set(1.05, 1.0, 2.95).clone(), true);
+    for (const [slot, el] of this.#bubbles) this.#pin(el, this.#things.get(slot)!.anchor, slot.startsWith('bin-') ? !this.#behind : this.#front > 0.8 && !this.#behind);
+    if (this.#gift) this.#pin(this.#gift, this.#v.set(1.05, 1.0, 2.95).clone(), !this.#behind);
+  }
+  /** The eye is behind the house, or beside it: nothing in the rooms can be tapped through the wall. */
+  get #behind() {
+    return Math.cos(this.#pose.yaw) < 0.25;
   }
 
   // ── Fingers ───────────────────────────────────────────────────────────────────────────────────────
@@ -458,12 +484,14 @@ export class World {
       far = Math.max(far, Math.hypot(e.clientX - from.x, e.clientY - from.y));
       if (far < 7) return;
       const k = 0.0062 * (this.#zoomed ? 0.6 : 1);
-      this.#want.yaw = clamp(this.#want.yaw - dx * k, -0.95, 0.95);
+      // All the way round, but not through the neighbours: from their side to the garden and a bit further.
+      const way = clamp((this.#want.yaw - dx * k) * this.#end, -0.85, this.#zoomed && this.isOpen ? 0.95 : 3.7);
+      this.#want.yaw = way * this.#end;
       this.#want.pitch = clamp(this.#want.pitch + dy * k * 0.7, 0.02, 0.75);
       // Near something, a finger also moves along it.
       if (this.#want.near < 0.9) {
         this.#want.at.x = clamp(this.#want.at.x - dx * 0.006 * this.#want.near, -2.6, 2.6);
-        this.#want.at.y = clamp(this.#want.at.y + dy * 0.012 * this.#want.near, 0.6, RIDGE);
+        this.#want.at.y = clamp(this.#want.at.y + dy * 0.012 * this.#want.near, 0.6, ROOF);
       }
     }, o);
     const up = (e: PointerEvent) => {
@@ -483,7 +511,7 @@ export class World {
   #zoom(by: number) {
     this.#want.near = clamp(this.#want.near * by, 0.32, 1.25);
     // Going back out, the whole house comes back to the middle.
-    if (by > 1) this.#want.at.lerp(HOME.at, clamp((by - 1) * 3));
+    if (by > 1) this.#want.at.lerp(AT, clamp((by - 1) * 3));
     const near = this.#want.near < 0.88;
     if (near !== this.#zoomed) this.onzoom((this.#zoomed = near));
     this.#dirty();
@@ -497,7 +525,7 @@ export class World {
     const offer = (d: number, run: () => void) => d < best.d && ((best.d = d), (best.run = run));
     if (this.#treasures.gift.root.visible) offer(nearest([this.#treasures.gift.touch]), () => this.onpick({ gift: true }));
     for (const q of this.#treasures.list.values()) if (q.root.visible) offer(nearest(q.hits), () => void q.trick());
-    const inside = this.isOpen;
+    const inside = this.isOpen && !this.#behind;
     for (const [slot, t] of this.#things) {
       if (!t.root.visible || (!inside && !slot.startsWith('bin-'))) continue;
       if (slot.startsWith('note:') && !this.#used.has(slot)) continue;
@@ -506,7 +534,7 @@ export class World {
     if (inside) offer(nearest([this.#cat.touch]) - 0.4, () => void this.#cat.pet());
     if (best.d < Infinity) return best.run();
     // The house as a whole.
-    const hull = new THREE.Box3(new THREE.Vector3(-2.9, 0, -1.9), new THREE.Vector3(2.9, RIDGE, 2));
+    const hull = new THREE.Box3(new THREE.Vector3(-2.9, 0, -1.9), new THREE.Vector3(2.9, ROOF, 2));
     this.onpick(ray.ray.intersectsBox(hull) ? { house: true } : { nothing: true });
   }
   /** For the tests: where a thing is on the screen. */

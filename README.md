@@ -6,6 +6,10 @@ the device only: no account, no server that knows anything, nothing sent.
 
 - **Duties** (`src/lib/duties.ts`, pure and tested): times a day (a missed airing is gone at the next slot),
   every n days (waits), pick-up days (from 17:00 the evening before until noon). Timers: airing by the season, laundry.
+- **It's modelled on the real one**: a white block of four under a flat roof, three storeys, ours at the end with
+  windows on three sides. Which end is a setting (everything around the house is mirrored). Dragging walks round to
+  the garden; what stands in the way sinks into the ground (`walk` in `shell.ts`). The front is one door that swings
+  over the neighbour's, so the end wall stays in sight.
 - **The house** (`src/house`, three.js, loaded after the page): `world.ts` is the only door in. `shell` house and
   street, `rooms` furniture, `things` one object per duty with its scene, `treasures` what the parcels bring,
   `cat`, `sky` (the sun by the device's clock), `noise` (synthesised). Everything is built from code, no models.

@@ -7,7 +7,7 @@
   import type { Key } from '../lib/strings.ts';
   import { theme } from '../lib/theme.svelte.ts';
   let { open = $bindable(false) }: { open?: boolean } = $props();
-  // The same as FACADES in src/house/shell.ts, which only loads with the 3D house.
+  // The same as DOORS in src/house/shell.ts, which only loads with the 3D house.
   const COLOURS = ['#ff8a3d', '#f4b81f', '#e9566a', '#3d9be0', '#3fb08a', '#9a7be8'];
   let picker = $state<HTMLInputElement>();
 </script>
@@ -26,6 +26,9 @@
       <div class="colours" role="radiogroup" aria-labelledby="facade">
         {#each COLOURS as c, i (c)}<button type="button" role="radio" aria-checked={house.taste.facade === i} aria-label={t(`facade.${i}` as Key)} style:--c={c} onclick={() => house.like({ facade: i })}></button>{/each}
       </div>
+    </div>
+    <div class="line tall"><span>{t('settings.end')}</span>
+      <ewo-segmented stretch label={t('settings.end')} value={house.taste.end} options={[{ value: 'left', label: t('settings.left') }, { value: 'right', label: t('settings.right') }]} onchange={(e) => house.like({ end: e.detail.value as 'left' })}></ewo-segmented>
     </div>
     <ewo-field label={t('settings.number')} value={house.taste.number} maxlength={4} onchange={(e) => house.like({ number: e.detail.value })}></ewo-field>
     <div class="line tall"><span>{t('settings.light')}</span>

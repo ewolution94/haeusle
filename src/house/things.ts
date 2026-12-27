@@ -5,7 +5,7 @@ import type { PropId } from '../lib/duties.ts';
 import type { Season } from './sky.ts';
 import type { Noise } from './noise.ts';
 import { ball, Bits, box, clamp, cone, cyl, ease, group, hit, mix, Motion, own, paint, put, ring } from './kit.ts';
-import { FLOORS, SKY_AT, SKYLIGHTS, slopeFrame, WINDOWS, BACK } from './shell.ts';
+import { FLOORS, WINDOWS, BACK } from './shell.ts';
 
 const [E, O, D] = FLOORS;
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -87,7 +87,7 @@ function windows(s: Stage): Thing {
   const root = group(s.home);
   const fog = new THREE.MeshBasicMaterial({ map: mist(), transparent: true, opacity: 0, depthWrite: false });
   const glass = paint('#d8f1ff', { alpha: 0.16, rough: 0.1 });
-  const sashes: { g: THREE.Object3D; turn: number; axis: 'x' | 'y' }[] = [];
+  const sashes: { g: THREE.Object3D; turn: number }[] = [];
   const curtains: { m: THREE.Mesh; x: number; side: number; rest: Float32Array }[] = [];
   const mouths: { at: THREE.Vector3; dir: [number, number, number] }[] = [];
   const hits: THREE.Object3D[] = [];
@@ -107,9 +107,9 @@ function windows(s: Stage): Thing {
     for (const side of [-1, 1]) {
       const p = group(g, (side * w) / 2, 0, 0.02);
       sash(w / 2, h, p, (-side * w) / 4, 0);
-      sashes.push({ g: p, turn: side * 1.75, axis: 'y' });
+      sashes.push({ g: p, turn: side * 1.75 });
       const geo = new THREE.PlaneGeometry(0.34, h + 0.3, 6, 8);
-      const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: cloth[i], side: THREE.DoubleSide, roughness: 0.9 }));
+      const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: cloth[i % 4], side: THREE.DoubleSide, roughness: 0.9 }));
       m.castShadow = m.receiveShadow = true;
       put(m, side * (w / 2 + 0.06), 0.02, 0.13, g);
       curtains.push({ m, x: m.position.x, side, rest: Float32Array.from(geo.attributes.position.array) });
@@ -119,24 +119,11 @@ function windows(s: Stage): Thing {
     mouths.push({ at: V(x + w / 2, y + h / 2, BACK + 0.1), dir: [0, 0.05, 1] });
     hits.push(hit(w + 0.3, h + 0.3, 0.3, 0, 0, 0.1, g));
   });
-  const slope = slopeFrame(root);
-  for (const { x } of SKYLIGHTS) {
-    const { w, h, down } = SKY_AT;
-    const g = group(slope, -x, -down, 0.05);
-    for (const [a, b, c, d] of [[w + 0.1, 0.08, 0, h / 2], [w + 0.1, 0.08, 0, -h / 2], [0.08, h, w / 2, 0], [0.08, h, -w / 2, 0]]) put(box(a, b, 0.2, '#ffffff', { r: 0.02 }), c, d, 0, g);
-    const p = group(g, 0, h / 2 - 0.03, 0.03);
-    sash(w - 0.08, h - 0.08, p, 0, -h / 2 + 0.03);
-    sashes.push({ g: p, turn: -0.95, axis: 'x' });
-    const at = g.localToWorld(V(0, 0, -0.2));
-    mouths.push({ at, dir: [0, -0.6, 0.8] });
-    hits.push(hit(w, h, 0.3, 0, 0, 0, g));
-  }
-
   let open = 0;
   let wind = 0;
   const show = (v: number) => {
     open = v;
-    for (const q of sashes) q.g.rotation[q.axis] = q.turn * v;
+    for (const q of sashes) q.g.rotation.y = q.turn * v;
   };
   const swing = async (to: number) => {
     const from = open;

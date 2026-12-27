@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import type { TreasureId } from '../lib/duties.ts';
 import { ball, box, clamp, cone, cyl, ease, group, hit, mix, own, paint, put, ring } from './kit.ts';
-import { FLOORS, FRONT, RIDGE, W } from './shell.ts';
+import { FLOORS, FRONT, ROOF, W } from './shell.ts';
 import type { Stage } from './things.ts';
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -56,7 +56,7 @@ const make: Record<TreasureId, (s: Stage) => Treasure> = {
     };
   },
   cock(s) {
-    const root = group(s.home, 1.6, RIDGE + 0.1, 0);
+    const root = group(s.home, 1.6, ROOF + 0.1, 0);
     put(cyl(0.02, 0.03, 0.75, '#37405a', { n: 8 }), 0, 0.35, 0, root);
     const g = group(root, 0, 0.72, 0);
     put(box(0.8, 0.025, 0.025, '#ffc928', { metal: 0.4, rough: 0.4 }), 0, 0, 0, g);
@@ -66,7 +66,7 @@ const make: Record<TreasureId, (s: Stage) => Treasure> = {
     put(box(0.09, 0.05, 0.03, '#e9566a', { r: 0.012 }), 0.15, 0.425, 0, g);
     put(cone(0.13, 0.26, '#ffb01f', 5), -0.22, 0.3, 0, g).scale.z = 0.25;
     let spin = 0, a = 0;
-    return { root, at: V(1.6, RIDGE + 0.9, 0), hits: [hit(1, 0.9, 0.5, 0, 0.75, 0, root)], trick: () => (s.noise.play('creak'), (spin = 22)), tick(t, dt) {
+    return { root, at: V(1.6, ROOF + 0.9, 0), hits: [hit(1, 0.9, 0.5, 0, 0.75, 0, root)], trick: () => (s.noise.play('creak'), (spin = 22)), tick(t, dt) {
       spin *= Math.exp(-dt * 0.9);
       a += spin * dt;
       g.rotation.y = a + Math.sin(t * 0.5) * 0.7;
@@ -115,13 +115,13 @@ const make: Record<TreasureId, (s: Stage) => Treasure> = {
     } };
   },
   duck(s) {
-    const root = group(s.home, -0.35, RIDGE + 0.1, -0.05);
+    const root = group(s.home, -0.35, ROOF + 0.1, -0.05);
     const g = group(root);
     put(ball(0.48, '#ffd23f'), 0, 0.36, 0, g).scale.set(1, 0.8, 1.25);
     put(ball(0.31, '#ffd23f'), 0, 0.92, 0.28, g);
     put(ball(0.14, '#ff8a3d'), 0, 0.86, 0.6, g).scale.set(1.2, 0.45, 1);
     for (const q of [-1, 1]) (put(ball(0.045, '#2b2d42'), q * 0.14, 1.0, 0.54, g), put(ball(0.24, '#ffc01f'), q * 0.42, 0.42, -0.05, g).scale.set(0.4, 0.6, 1.2));
-    return { root, at: V(-0.35, RIDGE + 1, 0), hits: [hit(1.1, 1.3, 1.3, 0, 0.6, 0, root)], trick: () => (s.noise.play('quack'), s.motion.run(0.5, (t) => {
+    return { root, at: V(-0.35, ROOF + 1, 0), hits: [hit(1.1, 1.3, 1.3, 0, 0.6, 0, root)], trick: () => (s.noise.play('quack'), s.motion.run(0.5, (t) => {
       const q = Math.sin(Math.PI * t) * 0.3;
       g.scale.set(1 + q * 0.6, 1 - q, 1 + q * 0.6);
     }, ease.line)), tick: (t) => (g.rotation.z = Math.sin(t * 1.1) * 0.035) };

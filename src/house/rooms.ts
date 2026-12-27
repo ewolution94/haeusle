@@ -59,7 +59,7 @@ export function rooms(parent: THREE.Object3D) {
   put(box(0.36, 0.54, 0.04, '#dff5ff', { r: 0.08 }), 2.36, 1.5, -1.755, b);
   put(box(1.0, 0.03, 0.6, '#ff9eb5', { r: 0.015 }), 1.5, 0.02, 0.15, b);
 
-  // Attic: a desk with a screen, books, boxes, a small lamp.
+  // Bedroom: a wardrobe between the windows, a desk with a screen, books, boxes, a small lamp.
   const a = group(g, 0, D, 0);
   put(box(1.15, 0.06, 0.56, '#fff'), 1.95, 0.72, -0.35, a);
   for (const x of [1.46, 2.44]) put(box(0.05, 0.7, 0.5, '#e9566a'), x, 0.36, -0.35, a);
@@ -68,9 +68,11 @@ export function rooms(parent: THREE.Object3D) {
   put(box(0.1, 0.12, 0.08, '#2b2d42'), 1.95, 0.8, -0.5, a);
   put(cyl(0.2, 0.2, 0.08, '#3d9be0'), 1.85, 0.44, 0.35, a);
   put(cyl(0.04, 0.16, 0.42, '#2b2d42'), 1.85, 0.2, 0.35, a);
-  put(box(0.5, 0.42, 0.42, '#d9a66b'), 0.45, 0.21, -1.0, a);
-  put(box(0.12, 0.43, 0.43, '#f0d9a8', { r: 0.01 }), 0.45, 0.212, -1.0, a);
-  put(box(0.36, 0.3, 0.32, '#e0b277'), 0.5, 0.57, -1.02, a).rotation.y = 0.3;
+  put(box(1.25, 1.95, 0.55, '#ffffff'), 0.1, 0.98, -1.48, a); // the wardrobe
+  for (const q of [-0.31, 0.31]) (put(box(0.58, 1.8, 0.03, '#ffe3cf', { r: 0.02 }), 0.1 + q, 1.0, -1.2, a), put(ball(0.03, '#c98f57'), 0.1 + Math.sign(q) * 0.07, 1.0, -1.17, a));
+  put(cyl(0.8, 0.8, 0.025, '#fff6e6', { n: 36 }), 0.45, 0.02, 0.55, a);
+  put(box(0.5, 0.42, 0.42, '#d9a66b'), 0.1, 2.17, -1.46, a);
+  put(box(0.12, 0.43, 0.43, '#f0d9a8', { r: 0.01 }), 0.1, 2.172, -1.46, a);
   let x = 2.2;
   for (const [w, h, c] of [[0.07, 0.24, '#ff5d5d'], [0.05, 0.2, '#ffd23f'], [0.08, 0.26, '#3d9be0'], [0.05, 0.22, '#57b36a']] as const) (put(box(w, h, 0.18, c, { r: 0.01 }), x, 0.75 + h / 2, -0.38, a), (x += w + 0.01));
   bake(g);
@@ -86,7 +88,7 @@ export function rooms(parent: THREE.Object3D) {
     q.castShadow = false;
     return h;
   };
-  const lamps = [hang(-1.75, E, 1.72, '#e9566a', 0.55), hang(1.4, E, 1.72, '#ffd23f', 0.35), hang(1.5, O, 1.76, '#ffffff')];
+  const lamps = [hang(-1.75, E, 1.72, '#e9566a', 0.55), hang(1.4, E, 1.72, '#ffd23f', 0.35), hang(1.5, O, 1.76, '#ffffff'), hang(0.45, D, 1.7, '#9a7be8', 0.5)];
   // The mobile over the cot turns by itself.
   const mobile = group(parent, -0.8, O + 1.62, -0.9);
   put(cyl(0.008, 0.008, 0.66, '#fff', { n: 6 }), 0, 0.33, 0, mobile);

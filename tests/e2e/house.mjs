@@ -62,6 +62,39 @@ describe('the house', { concurrency: 3 }, () => {
       await p.context().close();
     });
   }
+  test('one can walk round to the garden, where nothing is tapped through the wall', async () => {
+    const p = await open(chrome);
+    const pins = p.locator('.pin:not([data-off])');
+    assert.ok((await pins.count()) >= 3);
+    for (let i = 0; i < 2; i++) {
+      await p.mouse.move(350, 300);
+      await p.mouse.down();
+      await p.mouse.move(100, 300, { steps: 6 });
+      await p.mouse.up();
+    }
+    await p.waitForFunction(() => !document.querySelector('.pin:not([data-off])'));
+    await tap(p, 'diapers');
+    await p.waitForTimeout(500);
+    assert.equal((await saved(p)).total, 0);
+    await p.context().close();
+  });
+  test('the house can stand at the other end of the row, and stays there', async () => {
+    const p = await open(chrome);
+    const x = () => p.evaluate(() => window.world.where('bin-black').x);
+    const right = await x();
+    await p.getByRole('button', { name: 'Settings' }).click();
+    await p.getByRole('radio', { name: 'Left' }).click();
+    await p.waitForFunction(() => JSON.parse(localStorage['haeusle:taste']).end === 'left');
+    // The house stands still behind the sheet.
+    await p.keyboard.press('Escape');
+    await p.waitForTimeout(1800);
+    // Seen from the other side, what stands in front of the house shifts.
+    assert.ok(Math.abs((await x()) - right) > 30);
+    await p.reload();
+    await p.waitForFunction(() => window.world);
+    assert.equal(await p.evaluate(() => JSON.parse(localStorage['haeusle:taste']).end), 'left');
+    await p.context().close();
+  });
   test('a double tap counts once', async () => {
     const p = await open(chrome);
     await p.getByRole('button', { name: /^Done: Nappy/ }).evaluate((b) => (b.click(), b.click()));

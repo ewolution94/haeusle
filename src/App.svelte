@@ -77,7 +77,7 @@
     world?.show(looks);
   });
   $effect(() => world?.treasure(house.treasures, house.waiting));
-  $effect(() => world?.facade(['#ff8a3d', '#f4b81f', '#e9566a', '#3d9be0', '#3fb08a', '#9a7be8'][house.taste.facade], house.taste.number));
+  $effect(() => world?.facade(['#ff8a3d', '#f4b81f', '#e9566a', '#3d9be0', '#3fb08a', '#9a7be8'][house.taste.facade], house.taste.number, house.taste.end));
   $effect(() => {
     if (!world) return;
     world.noise.on = house.taste.sound;

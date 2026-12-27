@@ -13,7 +13,8 @@ export type Saved = {
   hidden: TreasureId[];
   timers: Timer[];
 };
-export type Taste = { facade: number; number: string; light: 'real' | 'day' | 'night'; sound: boolean; calm: boolean };
+/** `facade` is the front door's colour; `end` says which end of the block the house stands at, seen from the street. */
+export type Taste = { facade: number; number: string; end: 'left' | 'right'; light: 'real' | 'day' | 'night'; sound: boolean; calm: boolean };
 
 const object = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const count = (v: unknown, max = 1e6) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? Math.min(v, max) : 0);
@@ -42,6 +43,7 @@ export function readTaste(v: unknown): Taste {
   return {
     facade: count(o.facade, 5),
     number: typeof o.number === 'string' && o.number.trim() ? o.number.trim().slice(0, 4) : '7',
+    end: o.end === 'left' ? 'left' : 'right',
     light: o.light === 'day' || o.light === 'night' ? o.light : 'real',
     sound: o.sound !== false,
     calm: o.calm === true,
