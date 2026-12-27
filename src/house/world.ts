@@ -195,7 +195,8 @@ export class World {
     this.#air.groundColor.set(l.ground);
     this.#air.intensity = l.fill * 1.25;
     this.#scene.fog!.color.set(l.low);
-    this.#fill.color.set(l.sky);
+    // By night a little warmer than the sky, or the front's colour would drown in blue.
+    this.#fill.color.set(l.sky).lerp(new THREE.Color('#ffe2c4'), l.lamps * 0.65);
     this.#fill.intensity = mix(1.5, 1.05, l.lamps);
     this.#lit = l.lamps;
     this.#glow();

@@ -1,4 +1,5 @@
-// Files out of the page: the calendar and the backup. On a phone through the share sheet when it takes them.
+// Files out of the page: the calendar and the backup. On a phone the backup goes through the share sheet;
+// the calendar can't, because the iPhone's offers only Files for it. Opened as a page, Safari shows the events.
 import { toast } from '../../vendor/ewo/elements/toaster.js';
 import type { Duty } from './duties.ts';
 import { house } from './house.svelte.ts';
@@ -24,8 +25,15 @@ async function give(name: string, type: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
   return true;
 }
+const APPLE = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 export async function remind(duties: Duty[]) {
-  if (duties.length && (await give('haeusle.ics', 'text/calendar', calendar(duties, nameOf, Date.now())))) toast(t('say.calendar'));
+  if (!duties.length) return;
+  const text = calendar(duties, nameOf, Date.now());
+  if (APPLE) {
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/calendar' }));
+    location.href = url;
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } else if (await give('haeusle.ics', 'text/calendar', text)) toast(t('say.calendar'));
 }
 export const backup = () => give(`haeusle-${new Date().toISOString().slice(0, 10)}.json`, 'application/json', house.backup());
 export async function restore(file: File) {

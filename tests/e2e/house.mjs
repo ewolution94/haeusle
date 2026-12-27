@@ -71,10 +71,10 @@ describe('the house', { concurrency: 3 }, () => {
   test('airing runs a clock that outlives a reload and rings at its end', async () => {
     const p = await open(chrome);
     await p.getByRole('button', { name: 'Start: Air the rooms' }).click();
-    await p.getByText(/4:5\d left/).waitFor();
+    await p.locator('.card').getByText(/4:5\d left/).waitFor();
     await p.evaluate(() => { const s = JSON.parse(localStorage['haeusle:house']); s.timers[0].start -= 298e3; s.timers[0].end -= 298e3; localStorage['haeusle:house'] = JSON.stringify(s); });
     await p.reload();
-    await p.getByText('Time’s up').waitFor({ timeout: 8000 });
+    await p.locator('.card').getByText('Time’s up').waitFor({ timeout: 8000 });
     await p.getByRole('button', { name: 'Windows shut' }).click();
     assert.equal((await saved(p)).timers.length, 0);
     await p.context().close();

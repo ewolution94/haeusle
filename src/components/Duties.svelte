@@ -5,7 +5,7 @@
   import { house } from '../lib/house.svelte.ts';
   import { t } from '../lib/i18n.svelte.ts';
   import { SIGN } from '../lib/icons.ts';
-  import { nameOf, rhythm, when } from '../lib/words.ts';
+  import { countdown, nameOf, rhythm, when } from '../lib/words.ts';
   let { open = $bindable(false), onedit }: { open: boolean; onedit: (id?: string) => void } = $props();
   const list = $derived([...house.running, ...house.due, ...house.coming]);
 </script>
@@ -13,13 +13,13 @@
 <ewo-sheet {open} label={t('list.title')} oncancel={() => (open = false)} onclose={() => (open = false)}>
   <span slot="heading">{t('list.title')}</span>
   <ul>
-    {#each list as { duty, status } (duty.id)}
+    {#each list as { duty, status, timer } (duty.id)}
       {const sign = $derived(SIGN[duty.prop])}
       <li>
         <button type="button" onclick={() => onedit(duty.id)}>
           <span class="sign small" style:--c={sign.colour}><sign.icon size={19} /></span>
           <span class="words"><strong>{nameOf(duty)}</strong><small>{rhythm(duty.rhythm)}</small></span>
-          <span class={["when", { due: status.due }]}>{when(duty, status, house.now)}</span>
+          <span class={["when", { due: status.due }]}>{timer ? (house.now < timer.end ? `${countdown(timer.end - house.now)} ${t('timer.left')}` : t('timer.over')) : when(duty, status, house.now)}</span>
           <ChevronRight size={18} />
         </button>
       </li>
