@@ -41,6 +41,13 @@ async function open(browser, { store = {}, at, offline = false, opened = true, .
   }
   return p;
 }
+/** Into the editor. */
+async function rebuild(p) {
+  await p.getByRole('button', { name: 'Settings' }).click();
+  await p.getByRole('button', { name: 'Change the house' }).click();
+  await p.getByRole('radio', { name: 'Terraced house' }).waitFor();
+  await p.waitForTimeout(500);
+}
 const saved = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('haeusle:house')));
 const count = (s, prop) => s.duties.find((d) => d.prop === prop).log.length;
 const tap = async (p, slot) => {
@@ -99,17 +106,55 @@ describe('the house', { concurrency: 3 }, () => {
     const p = await open(chrome);
     const x = () => p.evaluate(() => window.world.where('bin-black').x);
     const right = await x();
-    await p.getByRole('button', { name: 'Settings' }).click();
-    await p.getByRole('radio', { name: 'Left' }).click();
-    await p.waitForFunction(() => JSON.parse(localStorage['haeusle:taste']).end === 'left');
+    await rebuild(p);
+    await p.getByRole('radio', { name: 'Left end' }).click();
+    await p.waitForFunction(() => JSON.parse(localStorage['haeusle:taste']).building.end === 'left');
+    await p.evaluate(() => (window.before = window.world));
     // The house stands still behind the sheet.
     await p.keyboard.press('Escape');
-    await p.waitForTimeout(1800);
+    await p.waitForFunction(() => window.world !== window.before && window.world.isOpen);
+    await p.waitForTimeout(2300);
     // Seen from the other side, what stands in front of the house shifts.
     assert.ok(Math.abs((await x()) - right) > 30);
     await p.reload();
     await p.waitForFunction(() => window.world);
-    assert.equal(await p.evaluate(() => JSON.parse(localStorage['haeusle:taste']).end), 'left');
+    assert.equal(await p.evaluate(() => JSON.parse(localStorage['haeusle:taste']).building.end), 'left');
+    await p.context().close();
+  });
+  test('two rooms change places, and their things go with them', async () => {
+    const p = await open(chrome);
+    const y = (slot) => p.evaluate((s) => window.world.where(s).y, slot);
+    assert.ok((await y('bed')) < (await y('diapers')) - 50, 'the bedroom is above the nursery');
+    await rebuild(p);
+    await p.locator('.plan').getByRole('button', { name: 'Nursery' }).click();
+    await p.locator('.plan').getByRole('button', { name: 'Bedroom' }).click();
+    await p.keyboard.press('Escape');
+    await p.waitForTimeout(3600);
+    assert.ok((await y('diapers')) < (await y('bed')) - 50, 'now the nursery is on top');
+    await tap(p, 'diapers');
+    await p.getByText('Nappy bin: done').waitFor();
+    await p.reload();
+    await p.waitForFunction(() => window.world);
+    assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage['haeusle:taste']).building.rooms.row3.slice(2, 5)), ['bedroom', 'office', 'nursery']);
+    assert.equal(count(await saved(p), 'diapers'), 1);
+    await p.context().close();
+  });
+  for (const [name, browser] of [['Chrome', () => chrome], ['Safari', () => safari]]) test(`every other house is built and left again without a trace of trouble: ${name}`, async () => {
+    const p = await open(browser());
+    for (const kind of ['Old town house', 'Detached house', 'Flat']) {
+      await rebuild(p);
+      await p.evaluate(() => (window.before = window.world));
+      await p.getByRole('radio', { name: kind }).click();
+      await p.keyboard.press('Escape');
+      await p.waitForFunction(() => window.world !== window.before && window.world.isOpen, null, { timeout: 15000 });
+      assert.equal(await p.locator('canvas').count(), 1);
+      assert.ok(await p.evaluate(() => window.world.stats.triangles > 50000), kind);
+    }
+    // The flat has no nursery: its duty has nowhere to be shown, and is done all the same.
+    assert.equal(await p.evaluate(() => window.world.has('diapers')), false);
+    await p.evaluate(() => window.world.onpick({ slot: 'diapers' }));
+    await p.getByText('Nappy bin: done').waitFor();
+    assert.equal(count(await saved(p), 'diapers'), 1);
     await p.context().close();
   });
   test('a double tap counts once', async () => {

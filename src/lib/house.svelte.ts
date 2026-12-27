@@ -2,6 +2,7 @@
 import { toast } from '../../vendor/ewo/elements/toaster.js';
 import { earned, LOG, minutes, status, TREASURES, type Duty, type PropId, type TreasureId } from './duties.ts';
 import { t } from './i18n.svelte.ts';
+import type { Building } from './plan.ts';
 import { fresh, readSaved, readTaste, type Saved, type Taste, type Timer } from './saved.ts';
 
 const HOUSE = 'haeusle:house';
@@ -166,6 +167,9 @@ class House {
   like(change: Partial<Taste>) {
     this.taste = readTaste({ ...this.taste, ...change });
     this.#write(TASTE, this.taste);
+  }
+  build(change: Partial<Building>) {
+    this.like({ building: { ...this.taste.building, ...change } });
   }
   /** Been here once. */
   met() {

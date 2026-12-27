@@ -2,8 +2,8 @@
 import * as THREE from 'three';
 import type { TreasureId } from '../lib/duties.ts';
 import { ball, box, clamp, cone, cyl, ease, group, hit, mix, own, paint, put, ring, weld } from './kit.ts';
-import { FLOORS, FRONT, ROOF, W } from './shell.ts';
-import type { Stage } from './things.ts';
+import { FRONT } from './form.ts';
+import { inRoom, type Stage } from './things.ts';
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 type Treasure = { root: THREE.Group; hits: THREE.Object3D[]; at: THREE.Vector3; trick(): unknown; tick?(t: number, dt: number): void };
@@ -33,6 +33,8 @@ const make: Record<TreasureId, (s: Stage) => Treasure> = {
   },
   lights(s) {
     const root = group(s.home);
+    const { W, floors, storeys, ceiling } = s.form;
+    const high = storeys > 1 ? floors[storeys - 1] - 0.16 : ceiling - 0.02;
     const colours = ['#ff5d5d', '#ffd23f', '#5de08a', '#5db8ff', '#ff8ee0'];
     const mats = colours.map((c) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 1 }));
     // Along the edge of the top floor, in front, where it stays while the front is open.
@@ -40,14 +42,14 @@ const make: Record<TreasureId, (s: Stage) => Treasure> = {
       const x0 = -W / 2 + (k * W) / 6;
       for (let i = 0; i < 4; i++) {
         const f = (i + 0.5) / 4;
-        const b = put(ball(0.052, '#fff'), x0 + (f * W) / 6, FLOORS[2] - 0.16 - Math.sin(Math.PI * f) * 0.15, FRONT + 0.05, root);
+        const b = put(ball(0.052, '#fff'), x0 + (f * W) / 6, high - Math.sin(Math.PI * f) * 0.15, FRONT + 0.05, root);
         b.material = mats[(k * 4 + i) % 5];
         b.castShadow = false;
       }
     }
     let fast = 0;
     return {
-      root, at: V(0, FLOORS[2] - 0.2, FRONT), hits: [hit(W, 0.34, 0.2, 0, FLOORS[2] - 0.24, FRONT + 0.05, root)],
+      root, at: V(0, high - 0.04, FRONT), hits: [hit(W, 0.34, 0.2, 0, high - 0.08, FRONT + 0.05, root)],
       trick: () => (s.noise.play('tada'), (fast = 4)),
       tick(t, dt) {
         fast = Math.max(0, fast - dt);
@@ -56,7 +58,7 @@ const make: Record<TreasureId, (s: Stage) => Treasure> = {
     };
   },
   cock(s) {
-    const root = group(s.home, 1.6, ROOF + 0.1, 0);
+    const root = group(s.home, s.form.W / 2 - 1.2, s.form.top + 0.1, s.form.ridge);
     put(cyl(0.02, 0.03, 0.75, '#37405a', { n: 8 }), 0, 0.35, 0, root);
     const g = group(root, 0, 0.72, 0);
     put(box(0.8, 0.025, 0.025, '#ffc928', { metal: 0.4, rough: 0.4 }), 0, 0, 0, g);
@@ -66,14 +68,15 @@ const make: Record<TreasureId, (s: Stage) => Treasure> = {
     put(box(0.09, 0.05, 0.03, '#e9566a', { r: 0.012 }), 0.15, 0.425, 0, g);
     put(cone(0.13, 0.26, '#ffb01f', 5), -0.22, 0.3, 0, g).scale.z = 0.25;
     let spin = 0, a = 0;
-    return { root, at: V(1.6, ROOF + 0.9, 0), hits: [hit(1, 0.9, 0.5, 0, 0.75, 0, root)], trick: () => (s.noise.play('creak'), (spin = 22)), tick(t, dt) {
+    return { root, at: V(1.6, s.form.top + 0.9, 0), hits: [hit(1, 0.9, 0.5, 0, 0.75, 0, root)], trick: () => (s.noise.play('creak'), (spin = 22)), tick(t, dt) {
       spin *= Math.exp(-dt * 0.9);
       a += spin * dt;
       g.rotation.y = a + Math.sin(t * 0.5) * 0.7;
     } };
   },
-  disco(s) {
-    const root = group(s.home, 0.62, FLOORS[1] - 0.52, 0.95);
+  disco(all) {
+    const s = inRoom(all, 'living');
+    const root = group(s.home, 0.62, 1.88, 0.95);
     put(cyl(0.008, 0.008, 0.34, '#2b2d42', { n: 6 }), 0, 0.3, 0, root);
     const g = put(new THREE.Mesh(new THREE.IcosahedronGeometry(0.17, 2), new THREE.MeshStandardMaterial({ color: '#e8f4ff', metalness: 0.55, roughness: 0.25, flatShading: true })), 0, 0, 0, root);
     g.castShadow = true;
@@ -83,7 +86,7 @@ const make: Record<TreasureId, (s: Stage) => Treasure> = {
       return m;
     });
     let party = 0;
-    return { root, at: V(0.62, FLOORS[1] - 0.5, 0.95), hits: [hit(0.5, 0.7, 0.5, 0, 0.05, 0, root)], trick: () => (s.noise.play('tada'), (party = 7)), tick(t, dt) {
+    return { root, at: V(0.62, 1.9, 0.95), hits: [hit(0.5, 0.7, 0.5, 0, 0.05, 0, root)], trick: () => (s.noise.play('tada'), (party = 7)), tick(t, dt) {
       party = Math.max(0, party - dt);
       g.rotation.y += dt * (party ? 4 : 0.5);
       spots.forEach((m, i) => {
@@ -91,8 +94,8 @@ const make: Record<TreasureId, (s: Stage) => Treasure> = {
         m.visible = party > 0;
         const a = t * 1.6 + i * 1.257;
         // Over the living room's back wall and floor.
-        if (i % 2) (m.position.set(1.4 + Math.sin(a) * 1.15, FLOORS[0] + 1.2 + Math.cos(a * 1.3) * 0.9, -1.77), m.rotation.set(0, 0, 0));
-        else (m.position.set(1.4 + Math.cos(a) * 1.1, FLOORS[0] + 0.05, Math.sin(a * 1.2) * 1.2), m.rotation.set(-Math.PI / 2, 0, 0));
+        if (i % 2) (m.position.set(1.4 + Math.sin(a) * 1.15, 1.2 + Math.cos(a * 1.3) * 0.9, -1.77), m.rotation.set(0, 0, 0));
+        else (m.position.set(1.4 + Math.cos(a) * 1.1, 0.05, Math.sin(a * 1.2) * 1.2), m.rotation.set(-Math.PI / 2, 0, 0));
       });
     } };
   },
@@ -110,18 +113,18 @@ const make: Record<TreasureId, (s: Stage) => Treasure> = {
     let up = 0;
     return { root, at: V(4.4, 9, -7), hits: [hit(2.4, 3.6, 2.4, 0, -0.4, 0, root)], trick: () => (s.noise.play('whoosh'), (up = 1)), tick(t, dt) {
       up *= Math.exp(-dt * 0.35);
-      root.position.set(3.4 * Math.sin(t * 0.07 + 1.2), 9.4 + Math.sin(t * 0.5) * 0.25 + up * 1.6, -7);
+      root.position.set(3.4 * Math.sin(t * 0.07 + 1.2), s.form.top + 1.66 + Math.sin(t * 0.5) * 0.25 + up * 1.6, -7);
       root.rotation.y = t * 0.12;
     } };
   },
   duck(s) {
-    const root = group(s.home, -0.35, ROOF + 0.1, -0.05);
+    const root = group(s.home, -0.35, s.form.top + (s.form.pitched ? -0.12 : 0.1), s.form.ridge);
     const g = group(root);
     put(ball(0.48, '#ffd23f'), 0, 0.36, 0, g).scale.set(1, 0.8, 1.25);
     put(ball(0.31, '#ffd23f'), 0, 0.92, 0.28, g);
     put(ball(0.14, '#ff8a3d'), 0, 0.86, 0.6, g).scale.set(1.2, 0.45, 1);
     for (const q of [-1, 1]) (put(ball(0.045, '#2b2d42'), q * 0.14, 1.0, 0.54, g), put(ball(0.24, '#ffc01f'), q * 0.42, 0.42, -0.05, g).scale.set(0.4, 0.6, 1.2));
-    return { root, at: V(-0.35, ROOF + 1, 0), hits: [hit(1.1, 1.3, 1.3, 0, 0.6, 0, root)], trick: () => (s.noise.play('quack'), s.motion.run(0.5, (t) => {
+    return { root, at: V(-0.35, s.form.top + 1, 0), hits: [hit(1.1, 1.3, 1.3, 0, 0.6, 0, root)], trick: () => (s.noise.play('quack'), s.motion.run(0.5, (t) => {
       const q = Math.sin(Math.PI * t) * 0.3;
       g.scale.set(1 + q * 0.6, 1 - q, 1 + q * 0.6);
     }, ease.line)), tick: (t) => (g.rotation.z = Math.sin(t * 1.1) * 0.035) };
@@ -198,7 +201,7 @@ const make: Record<TreasureId, (s: Stage) => Treasure> = {
     let on = 0;
     return { root, at: V(0, 9.2, 1.6), hits: [hit(1.8, 1, 1.8, 0, 0, 0, root)], trick: () => (s.noise.play('zap'), (on = 3.5)), tick(t, dt) {
       on = Math.max(0, on - dt);
-      root.position.set(Math.sin(t * 0.21) * 2.6, 9.1 + Math.sin(t * 1.4) * 0.12, 1.4 + Math.cos(t * 0.21) * 0.5);
+      root.position.set(Math.sin(t * 0.21) * 2.6, s.form.top + 1.36 + Math.sin(t * 1.4) * 0.12, 1.4 + Math.cos(t * 0.21) * 0.5);
       root.rotation.set(Math.sin(t * 1.1) * 0.08, t * 0.7, 0);
       (beam.material as THREE.MeshBasicMaterial).opacity = Math.min(0.38, on * 0.5);
       beam.visible = on > 0;

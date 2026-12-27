@@ -1,17 +1,20 @@
 # Häusle
 
-The regular duties around the house, in a little 3D terraced house that shows them: the nappy bin smells, the
+The regular duties around the house, in a little 3D house that shows them: the nappy bin smells, the
 panes fog up, the lorry comes for the bins. Tap a thing and it gets done. For one household, phone first, on
 the device only: no account, no server that knows anything, nothing sent.
 
 - **Duties** (`src/lib/duties.ts`, pure and tested): times a day (a missed airing is gone at the next slot),
   every n days (waits), pick-up days (from 17:00 the evening before until noon). Timers: airing by the season, laundry.
-- **It's modelled on the real one**: a white block of four under a flat roof, three storeys, ours at the end with
-  windows on three sides. Which end is a setting (everything around the house is mirrored). Dragging walks round to
-  the garden; what stands in the way sinks into the ground (`walk` in `shell.ts`). The front is one door that swings
-  over the neighbour's, so the end wall stays in sight.
-- **Its rooms**: kitchen (dishwasher, washing machine) and living room, the nappy corner and the office, bedroom and
-  dressing room. The bins and the bath only stand there while there's a duty for them.
+- **Four houses** (`src/lib/plan.ts`, pure and tested): a white terraced house (the one it was made for, and the
+  default), an old town house, a detached one and a flat, each with its storeys, its end of the row or the middle,
+  its colours. `form.ts` turns the plan into measures; `shell.ts` builds the house and its street from them. Another
+  house means another `World` on a fresh canvas.
+- **Eight rooms** (`rooms.ts`): each is a module with its own walls, window and furniture that can stand in any cell.
+  A duty's thing belongs to a room (`inRoom` in `things.ts`: everything is measured from there), so it moves along.
+  Rooms that don't fit stay away; their duties work from the list. The editor is `components/House.svelte`.
+- **Walking round**: dragging leads to the garden; what stands in the way sinks into the ground (`walk` in
+  `shell.ts`). The front is one door that swings over the neighbour's, so a free end wall stays in sight.
 - **Smooth on a phone**: `weld` (`kit.ts`) joins the parts of a group into one draw, so mark a mesh that moves by
   itself with `keep`; shadows are left alone while only the view turns; a phone that still can't keep up gets a
   slightly softer picture, if that helps it (`#judge` in `world.ts`).

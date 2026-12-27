@@ -23,7 +23,7 @@ test('a timer nobody answered is forgotten', () => {
   assert.equal(readSaved(s, now + 60e3 + FORGET + 1).timers.length, 0);
 });
 test('tastes fall back one by one', () => {
-  assert.deepEqual(readTaste({ facade: 99, number: '  12b ', light: 'dusk', sound: false }), { facade: 5, number: '12b', end: 'right', light: 'real', sound: false, calm: false });
+  assert.deepEqual(readTaste({ facade: 99, number: '  12b ', light: 'dusk', sound: false }), { facade: 5, number: '12b', building: { house: 'row', storeys: {}, end: 'right', wall: {}, washer: 'kitchen', rooms: {} }, light: 'real', sound: false, calm: false });
   assert.equal(readTaste(null).number, '7');
 });
 test('both languages have the same words and gaps', () => {

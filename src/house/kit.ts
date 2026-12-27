@@ -118,6 +118,10 @@ export function bake(g: THREE.Object3D) {
 export const keep = <T extends THREE.Object3D>(o: T) => ((o.userData.keep = true), o);
 const welds = new Map<string, THREE.MeshStandardMaterial>();
 const stock = new Set<THREE.Material>();
+/** Another house is about to be built: nothing of the last one is held on to. */
+export function clean() {
+  for (const m of [paints, shapes, welds, stock]) m.clear();
+}
 /** Parts that lie in the same group move together, so each group draws as one mesh per finish. On a phone it's
  *  the number of draws that costs, not the triangles. Groups stay as they are; so does what's kept, sees through,
  *  glows, has parts of its own or a material that isn't from `paint`. */

@@ -5,15 +5,26 @@ import type { PropId } from '../lib/duties.ts';
 import type { Season } from './sky.ts';
 import type { Noise } from './noise.ts';
 import { ball, Bits, box, clamp, cone, cyl, ease, group, hit, keep, mix, Motion, own, paint, put, ring } from './kit.ts';
-import { FLOORS, WINDOWS, BACK } from './shell.ts';
+import type { RoomId } from '../lib/plan.ts';
+import { BACK, type Form } from './form.ts';
+import type { Room, Rooms } from './rooms.ts';
 
-const [E, O, D] = FLOORS;
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
-export type Stage = { home: THREE.Object3D; street: THREE.Object3D; bins: THREE.Object3D; motion: Motion; bits: Bits; foam: Bits; noise: Noise; season: () => Season };
+type Spray = Pick<Bits, 'burst'>;
+/** Where a scene plays. In a room's own stage `home` is that room, and everything is measured from there. */
+export type Stage = { home: THREE.Object3D; street: THREE.Object3D; bins: THREE.Object3D; motion: Motion; bits: Spray; foam: Spray; noise: Noise; season: () => Season; form: Form; rooms: Rooms };
+/** The same stage, in one of the rooms, wherever that stands by then. */
+export function inRoom(s: Stage, id: RoomId): Stage {
+  const home = s.rooms.list.get(id)!.inside;
+  const from = (q: Spray): Spray => ({ burst: (b) => q.burst({ ...b, at: home.localToWorld(b.at.clone()) }) });
+  return { ...s, home, bits: from(s.bits), foam: from(s.foam) };
+}
 export type Look = { level: number; due: boolean; running: boolean };
 export interface Thing {
   id: PropId;
+  /** What its places are measured from: its room. Without one it isn't in the house at the moment, or stands outside. */
+  home?: THREE.Object3D;
   /** Where its bubble hangs. */
   anchor: THREE.Vector3;
   /** What the camera looks at, and from how near (1 = the whole house). */
@@ -88,8 +99,8 @@ function windows(s: Stage): Thing {
   const fog = new THREE.MeshBasicMaterial({ map: mist(), transparent: true, opacity: 0, depthWrite: false });
   const glass = paint('#d8f1ff', { alpha: 0.16, rough: 0.1 });
   const sashes: { g: THREE.Object3D; turn: number }[] = [];
-  const curtains: { m: THREE.Mesh; x: number; side: number; rest: Float32Array }[] = [];
-  const mouths: { at: THREE.Vector3; dir: [number, number, number] }[] = [];
+  const curtains: { m: THREE.Mesh; room: Room; x: number; side: number; rest: Float32Array }[] = [];
+  const mouths: { room: Room; at: THREE.Vector3; dir: [number, number, number] }[] = [];
   const hits: THREE.Object3D[] = [];
   const fogged: THREE.Object3D[] = [];
   const sash = (w: number, h: number, parent: THREE.Object3D, cx: number, cy: number) => {
@@ -103,7 +114,9 @@ function windows(s: Stage): Thing {
     fogged.push(f);
   };
   const cloth = ['#ff8a5c', '#ffd23f', '#ff9eb5', '#ffffff'];
-  WINDOWS.forEach(({ x, y, w, h }, i) => {
+  [...s.rooms.list.values()].forEach((room, i) => {
+    const { x, y, w, h } = room.window;
+    const root = group(room.inside);
     const g = group(root, x + w / 2, y + h / 2, BACK);
     for (const [a, b, c, d] of [[w + 0.12, 0.07, 0, h / 2 + 0.02], [w + 0.2, 0.07, 0, -h / 2 - 0.02], [0.07, h, w / 2 + 0.02, 0], [0.07, h, -w / 2 - 0.02, 0]]) put(box(a, b, 0.14, '#ffffff', { r: 0.015 }), x + w / 2 + c, y + h / 2 + d, BACK, root);
     for (const side of [-1, 1]) {
@@ -114,11 +127,11 @@ function windows(s: Stage): Thing {
       const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: cloth[i % 4], side: THREE.DoubleSide, roughness: 0.9 }));
       m.castShadow = m.receiveShadow = true;
       put(m, side * (w / 2 + 0.06), 0.02, 0.13, g);
-      curtains.push({ m, x: m.position.x, side, rest: Float32Array.from(geo.attributes.position.array) });
+      curtains.push({ m, room, x: m.position.x, side, rest: Float32Array.from(geo.attributes.position.array) });
     }
     const rod = put(cyl(0.018, 0.018, w + 0.6, '#c98f57', { n: 8 }), x + w / 2, y + h + 0.18, BACK + 0.13, root);
     rod.rotation.z = Math.PI / 2;
-    mouths.push({ at: V(x + w / 2, y + h / 2, BACK + 0.1), dir: [0, 0.05, 1] });
+    mouths.push({ room, at: V(x + w / 2, y + h / 2, BACK + 0.1), dir: [0, 0.05, 1] });
     hits.push(hit(w + 0.3, h + 0.3, 0.3, 0, 0, 0.1, g));
   });
   let open = 0;
@@ -131,12 +144,13 @@ function windows(s: Stage): Thing {
     const from = open;
     s.noise.play(to ? 'whoosh' : 'shut');
     await s.motion.run(to ? 0.9 : 0.55, (t) => show(mix(from, to, t)), to ? ease.back : ease.in);
-    if (!to) sparkle(s, V(0, O + 1.4, 0.6), 22);
+    if (!to) sparkle(s, V(0, s.form.floors[0] + 1.4, 0.6), 22);
   };
   const drift = () => {
-    const m = mouths[Math.floor(Math.random() * mouths.length)];
+    const here = mouths.filter((q) => q.room.g.visible);
+    const m = here[Math.floor(Math.random() * here.length)];
     const colours = { winter: ['#ffffff', '#e6f4ff'], spring: ['#ffb7d2', '#ffffff'], summer: ['#fff3a8', '#b6e88a'], autumn: ['#f08a2c', '#e2562f', '#ffd23f'] }[s.season()];
-    s.bits.burst({ at: m.at, n: 2, colours, dir: m.dir, speed: 2.1, spread: 0.28, pull: 0.5, drag: 0.7, life: 1.9, size: s.season() === 'winter' ? 0.5 : 0.8, box: [0.35, 0.3, 0] });
+    s.bits.burst({ at: m.room.inside.localToWorld(m.at.clone()), n: 2, colours, dir: m.dir, speed: 2.1, spread: 0.28, pull: 0.5, drag: 0.7, life: 1.9, size: s.season() === 'winter' ? 0.5 : 0.8, box: [0.35, 0.3, 0] });
   };
   let next = 0;
   const act = scene((l) => {
@@ -145,7 +159,16 @@ function windows(s: Stage): Thing {
     if (!l.running && open > 0.5) show(0);
   });
   return {
-    id: 'windows', root, hits, anchor: V(WINDOWS[1].x + 0.62, WINDOWS[1].y + 0.65, BACK + 0.2), focus: V(0, 3.9, 0), near: 0.92,
+    id: 'windows', root, hits, near: 0.92,
+    // Its bubble hangs at the living room's window, or at the first one there is.
+    get home() {
+      return s.home;
+    },
+    get anchor() {
+      const { g, window: q } = s.rooms.list.get(s.rooms.has('living') ? 'living' : s.rooms.order[0])!;
+      return V(g.position.x, g.position.y + q.y + 0.65, BACK + 0.2);
+    },
+    focus: s.form.mid.clone(),
     set: act.set,
     play: () => act.play(async () => {
       const f = fog.opacity;
@@ -163,6 +186,7 @@ function windows(s: Stage): Thing {
       if (open > 0.5 && (next -= dt) < 0) (drift(), (next = 0.09));
       if (wind < 0.004 && !act.playing) return;
       for (const [n, c] of curtains.entries()) {
+        if (!c.room.g.visible) continue;
         const p = c.m.geometry.attributes.position as THREE.BufferAttribute;
         for (let i = 0; i < p.count; i++) {
           const x = c.rest[i * 3];
@@ -181,7 +205,7 @@ function windows(s: Stage): Thing {
 // ── The nappy bin ───────────────────────────────────────────────────────────────────────────────────
 function diapers(s: Stage): Thing {
   const x = -1.95, z = 0.95;
-  const root = group(s.home, x, O, z);
+  const root = group(s.home, x, 0, z);
   const body = group(root);
   const can = keep(put(cyl(0.27, 0.22, 0.66, '#ff7fa3', { n: 28 }), 0, 0.33, 0, body));
   put(ring(0.27, 0.025, '#fff'), 0, 0.64, 0, body).rotation.x = Math.PI / 2;
@@ -223,7 +247,7 @@ function diapers(s: Stage): Thing {
     for (const e of eyes) e.scale.y = l.due ? 0.35 : 1;
   });
   return {
-    id: 'diapers', root, anchor: V(x, O + 0.85, z), focus: V(x + 0.75, O + 0.9, 0), near: 0.42,
+    id: 'diapers', root, anchor: V(x, 0.85, z), focus: V(x + 0.75, 0.9, 0), near: 0.42,
     hits: [hit(0.75, 1.1, 0.7, 0, 0.5, 0, root)],
     set: act.set,
     play: () => act.play(async () => {
@@ -235,17 +259,17 @@ function diapers(s: Stage): Thing {
       bulge.visible = false;
       bag.visible = true;
       bag.scale.setScalar(1);
-      bag.position.set(x, O + 0.6, z);
-      await s.motion.throw(bag, V(x, O + 1.55, z + 0.5), 0.15, 0.42, 0, 0);
+      bag.position.copy(s.home.localToWorld(V(x, 0.6, z)));
+      await s.motion.throw(bag, s.home.localToWorld(V(x, 1.55, z + 0.5)), 0.15, 0.42, 0, 0);
       s.noise.play('whoosh');
       await s.motion.throw(bag, V(-2.35, 0.9, 3.55), 1.5, 0.85, 0.12, 2);
       s.noise.play('thud');
-      s.bits.burst({ at: V(-2.35, 1.1, 3.6), n: 12, colours: ['#fff', '#d7dee6'], speed: 1.6, life: 0.6, size: 0.7 });
+      s.bits.burst({ at: s.home.worldToLocal(V(-2.35, 1.1, 3.6)), n: 12, colours: ['#fff', '#d7dee6'], speed: 1.6, life: 0.6, size: 0.7 });
       bag.visible = false;
       void s.motion.run(0.35, (t) => (lid.rotation.x = mix(-2.1, 0, t)), ease.bounce);
       act.set({ ...act.last, level: 0, due: false });
       await s.motion.hop(body, 0.22);
-      sparkle(s, V(x, O + 0.8, z + 0.2));
+      sparkle(s, V(x, 0.8, z + 0.2));
     }),
     tick(t, dt) {
       for (const [i, w] of stink.entries()) {
@@ -267,7 +291,7 @@ function diapers(s: Stage): Thing {
 // ── Dishwasher ──────────────────────────────────────────────────────────────────────────────────────
 function dishwasher(s: Stage): Thing {
   const x = -2.32, z = -1.42;
-  const root = group(s.home, x, E, z);
+  const root = group(s.home, x, 0, z);
   put(box(0.86, 0.8, 0.58, '#c5d3da'), 0, 0.42, -0.02, root);
   put(box(0.74, 0.62, 0.06, '#3d4a5c', { r: 0.01 }), 0, 0.42, 0.265, root);
   const door = group(root, 0, 0.07, 0.3);
@@ -279,7 +303,7 @@ function dishwasher(s: Stage): Thing {
   for (let i = 0; i < 5; i++) put(box(0.015, 0.12, 0.44, '#8fa3b0', { r: 0.005 }), -0.3 + i * 0.15, 0, 0, rack);
   put(box(0.68, 0.02, 0.44, '#8fa3b0', { r: 0.005 }), 0, -0.05, 0, rack);
   // The board on the wall where the plates belong.
-  const shelf = group(s.home, x + 0.08, E + 1.4, -1.62);
+  const shelf = group(s.home, x + 0.08, 1.4, -1.62);
   put(box(1.1, 0.05, 0.3, '#c98f57'), 0.05, 0, 0, shelf);
   const plates = ['#ff8a5c', '#ffd23f', '#7be0d2', '#ff9eb5', '#ffffff', '#8fc7ff'].map((c, i) => {
     const p = group(s.home);
@@ -292,8 +316,8 @@ function dishwasher(s: Stage): Thing {
       put(cyl(0.085, 0.07, 0.15, c), 0, -0.1, 0, p);
       put(ring(0.05, 0.014, c), 0.095, -0.1, 0, p);
     }
-    const home = V(x - 0.34 + i * 0.19, E + 1.4 + 0.2, -1.6 + (i > 3 ? 0.06 : 0));
-    const inside = V(x - 0.28 + i * 0.11, E + 0.36, z + 0.05);
+    const home = V(x - 0.34 + i * 0.19, 1.4 + 0.2, -1.6 + (i > 3 ? 0.06 : 0));
+    const inside = V(x - 0.28 + i * 0.11, 0.36, z + 0.05);
     p.position.copy(home);
     return { p, home, inside };
   });
@@ -313,7 +337,7 @@ function dishwasher(s: Stage): Thing {
   });
   let puff = 0;
   return {
-    id: 'dishwasher', root, anchor: V(x, E + 0.95, z + 0.55), focus: V(x + 0.35, E + 1.05, -0.8), near: 0.4,
+    id: 'dishwasher', root, anchor: V(x, 0.95, z + 0.55), focus: V(x + 0.35, 1.05, -0.8), near: 0.4,
     hits: [hit(0.95, 0.95, 0.8, 0, 0.45, 0.2, root), hit(1.4, 0.55, 0.4, 0.05, 0.2, 0, shelf)],
     set: act.set,
     play: () => act.play(async () => {
@@ -322,7 +346,7 @@ function dishwasher(s: Stage): Thing {
       const from = door.rotation.x;
       s.noise.play('clack');
       await s.motion.run(0.4, (t) => (door.rotation.x = mix(from, Math.PI / 2, t)), ease.bounce);
-      s.foam.burst({ at: V(x, E + 0.6, z + 0.5), n: 14, colours: ['#ffffff'], speed: 0.9, pull: -1, life: 1.1, size: 1.1, spread: 0.7, grow: true });
+      s.foam.burst({ at: V(x, 0.6, z + 0.5), n: 14, colours: ['#ffffff'], speed: 0.9, pull: -1, life: 1.1, size: 1.1, spread: 0.7, grow: true });
       await s.motion.run(0.35, (t) => ((rack.position.z = 0.02 + t * 0.42), lay(plates.length, t * 0.42)), ease.out);
       await Promise.all(plates.map(async ({ p, home }, i) => {
         await s.motion.wait(i * 0.17);
@@ -335,7 +359,7 @@ function dishwasher(s: Stage): Thing {
       await s.motion.run(0.25, (t) => (rack.position.z = 0.44 - t * 0.42), ease.in);
       await s.motion.run(0.3, (t) => (door.rotation.x = (Math.PI / 2) * (1 - t)), ease.in);
       s.noise.play('thud');
-      sparkle(s, V(x, E + 1.7, z + 0.2));
+      sparkle(s, V(x, 1.7, z + 0.2));
       act.set({ ...act.last, level: 0, due: false });
     }),
     tick(t, dt) {
@@ -344,7 +368,7 @@ function dishwasher(s: Stage): Thing {
       m.emissiveIntensity = ready ? 0.7 + Math.sin(t * 5) * 0.7 : 0;
       if (ready && (puff -= dt) < 0) {
         puff = 0.5;
-        s.foam.burst({ at: V(x, E + 0.86, z + 0.42), n: 2, colours: ['#ffffff'], speed: 0.5, pull: -0.7, life: 1.3, size: 0.8, spread: 0.3, grow: true, box: [0.3, 0, 0] });
+        s.foam.burst({ at: V(x, 0.86, z + 0.42), n: 2, colours: ['#ffffff'], speed: 0.5, pull: -0.7, life: 1.3, size: 0.8, spread: 0.3, grow: true, box: [0.3, 0, 0] });
       }
     },
   };
@@ -352,8 +376,11 @@ function dishwasher(s: Stage): Thing {
 
 // ── Laundry ─────────────────────────────────────────────────────────────────────────────────────────
 function laundry(s: Stage): Thing {
-  const x = -1.5, z = -1.42;
-  const root = group(s.home, x, E, z);
+  // In the kitchen under the worktop, or in the bathroom.
+  const kitchen = s.rooms.list.get('kitchen')!.inside === s.home;
+  const x = kitchen ? -1.5 : -0.98, z = -1.42;
+  const by = kitchen ? -0.85 : 0.05, mid = kitchen ? -1.4 : 0;
+  const root = group(s.home, x, 0, z);
   root.scale.setScalar(0.88); // it stands under the worktop
   const machine = group(root);
   put(box(0.82, 0.94, 0.66, '#ffffff', { r: 0.06 }), 0, 0.48, 0, machine);
@@ -369,7 +396,7 @@ function laundry(s: Stage): Thing {
     const a = (i * Math.PI * 2) / 5;
     put(ball(0.09, cloth[i]), Math.cos(a) * 0.13, Math.sin(a) * 0.13, 0.012, inside).scale.z = 0.3;
   }
-  const basket = group(s.home, -0.85, E, 0.2);
+  const basket = group(s.home, by, 0, 0.2);
   put(cyl(0.36, 0.28, 0.36, '#e0a567', { n: 24 }), 0, 0.18, 0, basket);
   put(ring(0.36, 0.03, '#c98f57'), 0, 0.36, 0, basket).rotation.x = Math.PI / 2;
   const spots: [number, number, number][] = [[-0.1, 0.42, 0.05], [0.13, 0.42, 0.05], [0, 0.44, -0.14], [0.02, 0.58, 0.02], [0.46, 0.09, 0.26], [-0.44, 0.09, 0.3], [0.06, 0.7, -0.04]];
@@ -378,11 +405,11 @@ function laundry(s: Stage): Thing {
     const b = put(ball(0.17, c), 0, 0, 0, g);
     b.scale.set(1.15, 0.62, 1);
     if (i % 3 === 0) for (const q of [-1, 1]) put(ball(0.075, c), q * 0.17, 0.02, 0.05, g).scale.y = 0.6;
-    const home = V(basket.position.x + spots[i][0], E + spots[i][1], basket.position.z + spots[i][2]);
+    const home = V(basket.position.x + spots[i][0], spots[i][1], basket.position.z + spots[i][2]);
     return { g, home };
   });
   // The line across the kitchen, up under the ceiling, where it hangs afterwards.
-  const line = group(s.home, -1.4, E + 2.12, -0.75);
+  const line = group(s.home, mid, 2.12, -0.75);
   line.scale.setScalar(0.82);
   put(cyl(0.008, 0.008, 3.25, '#ffffff', { n: 6 }), 0, 0, 0, line).rotation.z = Math.PI / 2;
   const shirts = ['#ff5d5d', '#ffd23f', '#3d9be0', '#57c78a'].map((c, i) => {
@@ -414,16 +441,16 @@ function laundry(s: Stage): Thing {
       await s.motion.wait(0.14);
     }
     await s.motion.wait(0.3);
-    sparkle(s, V(-1.4, E + 1.9, -0.5), 18);
+    sparkle(s, V(mid, 1.9, -0.5), 18);
   };
   return {
-    id: 'laundry', root, anchor: V(-0.85, E + 0.95, 0.3), focus: V(-1.2, E + 1.05, -0.4), near: 0.44,
+    id: 'laundry', root, anchor: V(by, 0.95, 0.3), focus: V((x + by) / 2, 1.05, -0.4), near: 0.44,
     hits: [hit(0.95, 1.1, 0.8, 0, 0.5, 0, root), hit(1.1, 0.95, 0.9, 0, 0.4, 0, basket)],
     set: act.set,
     play: () => act.play(async () => {
       for (const [i, { g, home }] of lumps.entries()) (g.position.copy(home), (g.visible = true), g.scale.setScalar(1), void i);
       shirts.forEach((q) => (q.visible = false));
-      const mouth = V(x, E + 0.42, z + 0.4);
+      const mouth = V(x, 0.42, z + 0.4);
       await Promise.all(lumps.map(async ({ g }, i) => {
         const k = lumps.length - 1 - i;
         await s.motion.wait(k * 0.12);
@@ -436,7 +463,7 @@ function laundry(s: Stage): Thing {
       spin = 1;
       s.noise.play('rumble');
       if (act.last.running) return s.motion.wait(1.6);
-      s.foam.burst({ at: V(x, E + 1, z + 0.3), n: 20, colours: ['#ffffff', '#dff5ff'], speed: 1.1, pull: -0.5, life: 1.8, size: 0.8, spread: 1 });
+      s.foam.burst({ at: V(x, 1, z + 0.3), n: 20, colours: ['#ffffff', '#dff5ff'], speed: 1.1, pull: -0.5, life: 1.8, size: 0.8, spread: 1 });
       await s.motion.wait(2.4);
       await hang();
       act.set({ ...act.last, level: 0, due: false });
@@ -450,7 +477,7 @@ function laundry(s: Stage): Thing {
       inside.rotation.z -= dt * 9;
       machine.rotation.z = Math.sin(t * 46) * 0.012;
       machine.position.y = Math.abs(Math.sin(t * 31)) * 0.014;
-      if (Math.random() < dt * 2.4) s.foam.burst({ at: V(x + 0.2, E + 1, z + 0.3), n: 1, colours: ['#ffffff'], speed: 0.6, pull: -0.5, life: 2, size: 0.7, spread: 0.5 });
+      if (Math.random() < dt * 2.4) s.foam.burst({ at: V(x + 0.2, 1, z + 0.3), n: 1, colours: ['#ffffff'], speed: 0.6, pull: -0.5, life: 2, size: 0.7, spread: 0.5 });
     },
   };
 }
@@ -462,9 +489,11 @@ const BIN: Record<string, { x: number; body: string; lid: string }> = {
   'bin-yellow': { x: -0.98, body: '#565d6e', lid: '#ffc928' },
   'bin-brown': { x: -0.47, body: '#565d6e', lid: '#9a6237' },
 };
-let lorry: { g: THREE.Group; fork: THREE.Group; wheels: THREE.Object3D[]; lamp: THREE.Mesh } | undefined;
+type Lorry = { g: THREE.Group; fork: THREE.Group; wheels: THREE.Object3D[]; lamp: THREE.Mesh };
+const lorries = new WeakMap<THREE.Object3D, Lorry>();
 function truck(parent: THREE.Object3D) {
-  if (lorry) return lorry;
+  const there = lorries.get(parent);
+  if (there) return there;
   const g = group(parent, -40, -0.08, 7.0);
   g.rotation.y = Math.PI;
   // It drives along +x with its back to the left; drawn facing -x, hence the turn.
@@ -484,7 +513,9 @@ function truck(parent: THREE.Object3D) {
   own(lamp);
   const fork = group(g, 0.6, 1.0, 0.8);
   g.visible = false;
-  return (lorry = { g, fork, wheels, lamp });
+  const lorry = { g, fork, wheels, lamp };
+  lorries.set(parent, lorry);
+  return lorry;
 }
 
 function bin(s: Stage, id: PropId): Thing {
@@ -556,7 +587,7 @@ function bin(s: Stage, id: PropId): Thing {
     }),
     tick(t) {
       if (act.playing) {
-        const l = lorry?.lamp.material as THREE.MeshStandardMaterial | undefined;
+        const l = lorries.get(s.street)?.lamp.material as THREE.MeshStandardMaterial | undefined;
         if (l) l.emissiveIntensity = Math.sin(t * 14) > 0 ? 2.4 : 0.3;
         return;
       }
@@ -569,7 +600,7 @@ function bin(s: Stage, id: PropId): Thing {
 
 // ── Vacuum ──────────────────────────────────────────────────────────────────────────────────────────
 function vacuum(s: Stage): Thing {
-  const dock = V(2.4, E, 0.55);
+  const dock = V(2.4, 0, 0.55);
   const root = group(s.home, dock.x, dock.y, dock.z);
   put(cyl(0.24, 0.25, 0.11, '#2b2d42', { n: 32 }), 0, 0.075, 0, root);
   put(cyl(0.17, 0.17, 0.02, '#66d9c5', { n: 32 }), 0, 0.14, 0, root);
@@ -578,7 +609,7 @@ function vacuum(s: Stage): Thing {
   // Dust, with eyes.
   const spots: [number, number][] = [[0.55, 1.2], [1.35, 0.2], [1.75, 1.25], [0.5, 0.05], [2.0, -0.35], [1.1, 0.85]];
   const dust = spots.map(([a, b], i) => {
-    const g = group(s.home, a, E + 0.1, b);
+    const g = group(s.home, a, 0.1, b);
     const c = ['#a7a3b8', '#bbb6c9', '#958fae'][i % 3];
     put(ball(0.1, c), 0, 0, 0, g);
     for (let k = 0; k < 9; k++) {
@@ -597,7 +628,7 @@ function vacuum(s: Stage): Thing {
     root.position.copy(dock);
   });
   return {
-    id: 'vacuum', root, anchor: V(1.35, E + 0.5, 0.6), focus: V(1.4, E + 0.75, 0.2), near: 0.44,
+    id: 'vacuum', root, anchor: V(1.35, 0.5, 0.6), focus: V(1.4, 0.75, 0.2), near: 0.44,
     hits: [hit(0.7, 0.5, 0.7, 0, 0.2, 0, root), ...dust.map((g) => hit(0.4, 0.4, 0.4, 0, 0.05, 0, g))],
     set: act.set,
     play: () => act.play(async () => {
@@ -617,7 +648,7 @@ function vacuum(s: Stage): Thing {
       while (left.length) {
         left.sort((a, b) => a.position.distanceTo(root.position) - b.position.distanceTo(root.position));
         const g = left.shift()!;
-        await go(V(g.position.x, E, g.position.z));
+        await go(V(g.position.x, 0, g.position.z));
         const p = g.position.clone();
         s.noise.play('gulp', 6 - left.length);
         s.bits.burst({ at: p, n: 6, colours: ['#bbb6c9', '#ffffff'], speed: 1.1, life: 0.5, size: 0.5 });
@@ -627,7 +658,7 @@ function vacuum(s: Stage): Thing {
       // A lap of honour.
       await s.motion.run(0.6, (t) => (root.rotation.y = turn + t * Math.PI * 4), ease.io);
       await go(dock, 3);
-      sparkle(s, V(1.4, E + 0.5, 0.5), 18);
+      sparkle(s, V(1.4, 0.5, 0.5), 18);
       act.set({ ...act.last, level: 0, due: false });
     }),
     tick(t) {
@@ -635,7 +666,7 @@ function vacuum(s: Stage): Thing {
         if (!g.visible || act.playing) continue;
         const beat = (t * 0.7 + i * 0.37) % 1;
         const up = beat < 0.3 ? Math.sin((beat / 0.3) * Math.PI) : 0;
-        g.position.y = E + 0.1 + up * 0.13;
+        g.position.y = 0.1 + up * 0.13;
         g.rotation.y = Math.sin(t * 0.8 + i) * 0.5;
       }
     },
@@ -646,8 +677,9 @@ function vacuum(s: Stage): Thing {
 function plants(s: Stage): Thing {
   const root = group(s.home);
   const bent = new THREE.Matrix4(), part = new THREE.Matrix4();
-  const list = ([[0.36, E, 0.95, 1.15, '#ffffff'], [-0.38, D, 0.75, 0.9, '#3d9be0'], [2.45, O, 0.95, 0.85, '#ffd23f']] as const).map(([x, y, z, size, c]) => {
-    const g = group(root, x, y, z);
+  const list = ([['living', 0.36, 0.95, 1.15, '#ffffff'], ['bedroom', -0.38, 0.75, 0.9, '#3d9be0'], ['office', 2.45, 0.95, 0.85, '#ffd23f']] as const).map(([id, x, z, size, c]) => {
+    const room = s.rooms.list.get(id)!;
+    const g = group(room.inside, x, 0, z);
     g.scale.setScalar(size);
     put(cyl(0.17, 0.12, 0.26, c), 0, 0.13, 0, g);
     put(cyl(0.15, 0.15, 0.02, '#6b4630'), 0, 0.26, 0, g);
@@ -669,8 +701,11 @@ function plants(s: Stage): Thing {
     for (let i = 0; i < 5; i++) put(ball(0.065, '#ff7fa3'), Math.cos(i * 1.257) * 0.075, Math.sin(i * 1.257) * 0.075, 0, bloom);
     put(ball(0.05, '#ffd23f'), 0, 0, 0.04, bloom);
     put(cyl(0.012, 0.012, 0.66, '#57a75a', { n: 6 }), 0, -0.34, -0.01, bloom);
-    return { g, green, lean, bloom, at: V(x, y, z), size };
+    return { g, green, lean, bloom, room, get at() {
+      return room.inside.localToWorld(V(x, 0, z));
+    }, size };
   });
+  const here = () => list.filter((p) => p.room.g.visible);
   let dry = 0;
   const fresh = new THREE.Color('#3fa856');
   const wilted = new THREE.Color('#c9b04a');
@@ -691,14 +726,25 @@ function plants(s: Stage): Thing {
   can.visible = false;
   const act = scene((l) => droop(l.level));
   return {
-    id: 'plants', root, anchor: V(0.4, E + 1.0, 1.0), focus: V(0.7, E + 1.1, 0.4), near: 0.6,
+    id: 'plants', root, near: 0.6,
+    // At the first one there is.
+    get home() {
+      return here()[0]?.room.inside;
+    },
+    get anchor() {
+      return (here()[0] ?? list[0]).g.position.clone().add(V(0.04, 1.0, 0.05));
+    },
+    get focus() {
+      return (here()[0] ?? list[0]).g.position.clone().add(V(0.34, 1.1, -0.55));
+    },
     hits: list.map(({ g }) => hit(0.6, 0.95, 0.6, 0, 0.45, 0, g)),
     set: act.set,
     play: () => act.play(async () => {
       const from = dry;
+      const all = here().map((p) => ({ ...p, at: p.at }));
       can.visible = true;
       can.scale.setScalar(0.01);
-      for (const [i, p] of list.entries()) {
+      for (const [i, p] of all.entries()) {
         const over = V(p.at.x + 0.42, p.at.y + 1.2 * p.size + 0.1, p.at.z + 0.1);
         if (!i) can.position.copy(over);
         else await s.motion.throw(can, over, 0.4, 0.5, 0, 0);
@@ -717,7 +763,7 @@ function plants(s: Stage): Thing {
       }
       await s.motion.run(0.25, (t) => can.scale.setScalar(Math.max(0.01, 1 - t)), ease.in);
       can.visible = false;
-      for (const p of list) sparkle(s, p.at.clone().add(V(0, 0.9, 0.2)), 7);
+      for (const p of all) sparkle(s, p.at.clone().add(V(0, 0.9, 0.2)), 7);
       act.set({ ...act.last, level: 0, due: false });
     }),
     tick(t) {
@@ -728,8 +774,8 @@ function plants(s: Stage): Thing {
 
 // ── Bath ────────────────────────────────────────────────────────────────────────────────────────────
 function bath(s: Stage): Thing {
-  const x = 1.95, z = 0.85;
-  const root = group(s.home, x, D, z);
+  const x = 0.62, z = -1.32;
+  const root = group(s.home, x, 0, z);
   put(box(1.24, 0.46, 0.66, '#ffffff', { r: 0.16 }), 0, 0.34, 0, root);
   put(box(1.34, 0.08, 0.76, '#ffffff', { r: 0.04 }), 0, 0.56, 0, root);
   put(box(1.12, 0.03, 0.54, '#8fdcff', { r: 0.015 }), 0, 0.595, 0, root);
@@ -746,7 +792,7 @@ function bath(s: Stage): Thing {
   });
   const act = scene((l) => grime.forEach((m, i) => (m.scale.x = m.scale.y = Math.max(0.001, clamp(l.level * 5.5 - i)))));
   return {
-    id: 'bath', root, anchor: V(x, D + 0.95, z + 0.2), focus: V(1.6, D + 1.0, 0.2), near: 0.44,
+    id: 'bath', root, anchor: V(x, 0.95, z + 0.2), focus: V(0.3, 1.0, -0.6), near: 0.44,
     hits: [hit(1.35, 0.85, 0.85, 0, 0.4, 0, root)],
     set: act.set,
     play: () => act.play(async () => {
@@ -755,14 +801,14 @@ function bath(s: Stage): Thing {
       await s.motion.run(2.2, (t) => {
         sponge.position.x = Math.sin(t * 26) * 0.5;
         sponge.position.y = 0.4 + Math.sin(t * 9) * 0.12;
-        if (Math.random() < 0.5) s.foam.burst({ at: V(x + sponge.position.x, D + 0.6, z + 0.35), n: 2, colours: ['#ffffff', '#dff5ff', '#ffe1ec'], speed: 0.8, pull: -0.6, life: 1.7, size: 0.9, spread: 0.8 });
+        if (Math.random() < 0.5) s.foam.burst({ at: V(x + sponge.position.x, 0.6, z + 0.35), n: 2, colours: ['#ffffff', '#dff5ff', '#ffe1ec'], speed: 0.8, pull: -0.6, life: 1.7, size: 0.9, spread: 0.8 });
         grime.forEach((m) => (m.scale.x = m.scale.y = Math.max(0.001, m.scale.x * 0.965)));
       }, ease.line);
       sponge.removeFromParent();
       void s.motion.hop(duck, 0.35, 0.6);
       s.noise.play('quack');
       act.set({ ...act.last, level: 0, due: false });
-      sparkle(s, V(x, D + 0.8, z + 0.4), 18);
+      sparkle(s, V(x, 0.8, z + 0.4), 18);
       await s.motion.wait(0.5);
     }),
     tick(t) {
@@ -775,7 +821,7 @@ function bath(s: Stage): Thing {
 // ── Bed ─────────────────────────────────────────────────────────────────────────────────────────────
 function bed(s: Stage): Thing {
   const x = -1.6, z = -0.15;
-  const root = group(s.home, x, D, z);
+  const root = group(s.home, x, 0, z);
   put(box(1.7, 0.2, 1.15, '#c98f57'), 0, 0.18, 0, root);
   put(box(0.1, 0.75, 1.2, '#b97b40'), -0.88, 0.42, 0, root);
   put(box(1.6, 0.2, 1.05, '#ffffff', { r: 0.08 }), 0.02, 0.36, 0, root);
@@ -802,7 +848,7 @@ function bed(s: Stage): Thing {
     pillow.rotation.set(0, l.level * 0.55, l.level * 0.35);
   });
   return {
-    id: 'bed', root, anchor: V(x, D + 0.95, z), focus: V(-1.2, D + 0.9, 0), near: 0.46,
+    id: 'bed', root, anchor: V(x, 0.95, z), focus: V(-1.2, 0.9, 0), near: 0.46,
     hits: [hit(1.8, 0.8, 1.25, 0, 0.4, 0, root)],
     set: act.set,
     play: () => act.play(async () => {
@@ -812,10 +858,10 @@ function bed(s: Stage): Thing {
       await s.motion.run(0.55, (t) => shapeIt(Math.max(m, 0.5) * (1 - t), t, t), ease.out);
       await s.motion.run(0.75, (t) => shapeIt(0, 1 - t, t), ease.in);
       s.noise.play('thud');
-      s.bits.burst({ at: V(x, D + 0.6, z), n: 14, colours: ['#ffffff'], speed: 1.3, pull: 0.6, drag: 2, life: 1.8, size: 0.7, box: [0.6, 0, 0.4] });
+      s.bits.burst({ at: V(x, 0.6, z), n: 14, colours: ['#ffffff'], speed: 1.3, pull: 0.6, drag: 2, life: 1.8, size: 0.7, box: [0.6, 0, 0.4] });
       pillow.rotation.set(0, 0, 0);
       act.set({ ...act.last, level: 0, due: false });
-      sparkle(s, V(x, D + 0.8, z + 0.3));
+      sparkle(s, V(x, 0.8, z + 0.3));
       await s.motion.wait(0.3);
     }),
   };
@@ -823,14 +869,14 @@ function bed(s: Stage): Thing {
 
 // ── Toys ────────────────────────────────────────────────────────────────────────────────────────────
 function toys(s: Stage): Thing {
-  const at = V(-0.62, O, 1.15);
+  const at = V(-0.62, 0, 1.15);
   const root = group(s.home, at.x, at.y, at.z);
   put(box(0.66, 0.3, 0.42, '#3fb08a'), 0, 0.16, 0, root);
   put(box(0.56, 0.03, 0.32, '#2b7a60', { r: 0.01 }), 0, 0.305, 0, root);
   const lid = group(root, 0, 0.32, -0.21);
   put(box(0.7, 0.05, 0.46, '#ffd23f'), 0, 0.02, 0.21, lid);
   const list = ([[-1.45, 1.35, 0], [-1.2, 0.75, 1], [-0.55, 0.4, 2], [-1.65, 0.45, 3], [-0.98, 1.4, 4], [-0.35, 0.75, 0]] as const).map(([x, z, k]) => {
-    const g = group(s.home, x, O, z);
+    const g = group(s.home, x, 0, z);
     if (k === 0) put(box(0.18, 0.18, 0.18, '#ff5d5d', { r: 0.03 }), 0, 0.09, 0, g);
     if (k === 1) put(ball(0.12, '#ffffff'), 0, 0.12, 0, g), put(ring(0.12, 0.02, '#3d9be0'), 0, 0.12, 0, g);
     if (k === 2) put(cone(0.12, 0.24, '#9a7be8', 4), 0, 0.12, 0, g);
@@ -841,7 +887,7 @@ function toys(s: Stage): Thing {
   });
   const act = scene((l) => list.forEach(({ g, home }, i) => ((g.visible = i < Math.round(l.level * list.length)), g.position.copy(home), g.scale.setScalar(1), (g.rotation.z = 0))));
   return {
-    id: 'toys', root, anchor: V(-0.62, O + 0.65, 1.15), focus: V(-1, O + 0.8, 0.5), near: 0.42,
+    id: 'toys', root, anchor: V(-0.62, 0.65, 1.15), focus: V(-1, 0.8, 0.5), near: 0.42,
     hits: [hit(0.85, 0.6, 0.6, 0, 0.2, 0, root), ...list.map(({ g }) => hit(0.3, 0.35, 0.3, 0, 0.15, 0, g))],
     set: act.set,
     play: () => act.play(async () => {
@@ -851,12 +897,12 @@ function toys(s: Stage): Thing {
         await s.motion.wait(i * 0.16);
         s.noise.play('pop', i);
         void s.motion.run(0.5, (t) => g.scale.setScalar(1 - t * 0.4), ease.in);
-        await s.motion.throw(g, V(at.x, O + 0.25, at.z), 0.85, 0.5, 0, 1);
+        await s.motion.throw(g, V(at.x, 0.25, at.z), 0.85, 0.5, 0, 1);
         g.visible = false;
       }));
       await s.motion.run(0.3, (t) => (lid.rotation.x = -1.9 * (1 - t)), ease.bounce);
       s.noise.play('thud');
-      sparkle(s, V(at.x, O + 0.5, at.z + 0.1));
+      sparkle(s, V(at.x, 0.5, at.z + 0.1));
       act.set({ ...act.last, level: 0, due: false });
     }),
     tick() {},
@@ -865,14 +911,15 @@ function toys(s: Stage): Thing {
 
 // ── The pinboard: every duty that has no thing of its own ───────────────────────────────────────────
 const NOTE = ['#ffe14d', '#ff9ec2', '#8be0c9', '#8fc7ff', '#ffb35c', '#c9b2ff'];
-export function board(s: Stage) {
-  const g = group(s.home, 0.52, E + 1.32, BACK + 0.04);
+export function board(all: Stage) {
+  const s = inRoom(all, 'living');
+  const g = group(s.home, 0.52, 1.32, BACK + 0.04);
   put(box(0.86, 0.72, 0.05, '#c98f57'), 0, 0, 0, g);
   put(box(0.76, 0.62, 0.055, '#e9c08a', { r: 0.01 }), 0, 0, 0.004, g);
   const pads: { set: (n: Look | undefined) => void }[] = [];
   const things = NOTE.map((c, i): Thing => {
     const col = i % 3, row = Math.floor(i / 3);
-    const rest = V(0.52 - 0.24 + col * 0.24, E + 1.47 - row * 0.29, BACK + 0.085);
+    const rest = V(0.52 - 0.24 + col * 0.24, 1.47 - row * 0.29, BACK + 0.085);
     const root = group(s.home, rest.x, rest.y, rest.z);
     const flap = group(root, 0, 0.1, 0);
     put(box(0.2, 0.2, 0.012, c, { r: 0.004 }), 0, -0.1, 0, flap);
@@ -901,7 +948,7 @@ export function board(s: Stage) {
       },
     });
     return {
-      id: 'note', root, anchor: V(rest.x, rest.y, rest.z + 0.1), focus: V(0.9, E + 1.2, 0), near: 0.42,
+      id: 'note', home: s.home, root, anchor: V(rest.x, rest.y, rest.z + 0.1), focus: V(0.9, 1.2, 0), near: 0.42,
       hits: [hit(0.24, 0.29, 0.12, 0, 0, 0.02, root)],
       set: act.set,
       play: () => act.play(async () => {
@@ -910,7 +957,7 @@ export function board(s: Stage) {
         root.visible = false;
         plane.visible = true;
         s.noise.play('whoosh');
-        const way = new THREE.CatmullRomCurve3([rest.clone(), V(1.2, E + 1.3, 0.2), V(1.6, E + 1.7, 2.6), V(-0.6, 3.2, 5.0), V(-3.2, 5.6, 4.0), V(-1.0, 8.4, 2.4), V(4.5, 10.5, -3), V(14, 13, -12)]);
+        const way = new THREE.CatmullRomCurve3([rest.clone(), V(1.2, 1.3, 0.2), V(1.6, 1.7, 2.6), V(-0.6, 3.2, 5.0), V(-3.2, 5.6, 4.0), V(-1.0, 8.4, 2.4), V(4.5, 10.5, -3), V(14, 13, -12)]);
         const look = new THREE.Vector3();
         await s.motion.run(3.0, (t) => {
           way.getPointAt(t, plane.position);
@@ -935,9 +982,13 @@ export function board(s: Stage) {
   return { things, pads, root: g };
 }
 
-export function things(s: Stage) {
+export function things(s: Stage, washer: RoomId) {
+  const of = (id: RoomId, make: (s: Stage) => Thing) => {
+    const q = inRoom(s, id);
+    return Object.assign(make(q), { home: q.home });
+  };
   return [
-    windows(s), diapers(s), dishwasher(s), laundry(s), bin(s, 'bin-black'), bin(s, 'bin-blue'), bin(s, 'bin-yellow'), bin(s, 'bin-brown'),
-    vacuum(s), plants(s), bath(s), bed(s), toys(s),
+    windows(s), of('nursery', diapers), of('kitchen', dishwasher), of(washer, laundry), bin(s, 'bin-black'), bin(s, 'bin-blue'), bin(s, 'bin-yellow'), bin(s, 'bin-brown'),
+    of('living', vacuum), plants(s), of('bath', bath), of('bedroom', bed), of('nursery', toys),
   ];
 }

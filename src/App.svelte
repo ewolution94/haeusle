@@ -1,27 +1,29 @@
 <!-- One screen: the house, what's to do, and sheets for the rest. -->
 <script lang="ts">
   import { ArrowLeft, DoorClosed, DoorOpen, Gift } from '@lucide/svelte';
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { toast } from '../vendor/ewo/elements/toaster.js';
   import type { Pick, World } from './house/world.ts';
   import Dock from './components/Dock.svelte';
   import Duties from './components/Duties.svelte';
   import Edit from './components/Edit.svelte';
+  import House from './components/House.svelte';
   import Settings from './components/Settings.svelte';
   import Treasures from './components/Treasures.svelte';
   import type { PropId } from './lib/duties.ts';
   import { house, type Slot } from './lib/house.svelte.ts';
   import { t } from './lib/i18n.svelte.ts';
   import { SIGN } from './lib/icons.ts';
+  import { planOf } from './lib/plan.ts';
   import { nameOf } from './lib/words.ts';
 
-  let canvas: HTMLCanvasElement;
+  let canvas = $state<HTMLCanvasElement>();
   let world = $state.raw<World>();
   let welcome = $state(house.first);
   let front = $state(false);
   let near = $state(false);
   let picked = $state<string>();
-  let sheet = $state<'list' | 'edit' | 'treasures' | 'settings'>();
+  let sheet = $state<'list' | 'edit' | 'treasures' | 'settings' | 'house'>();
   let editing = $state<string>();
   let wish = $state<PropId>();
   let ready = $state(false);
@@ -36,28 +38,10 @@
   onMount(() => {
     const change = () => (wide = media.matches);
     media.addEventListener('change', change);
-    let gone = false;
-    void import('./house/world.ts').then(({ World }) => {
+    void import('./house/world.ts').then((m) => {
       if (gone) return;
-      const w = new World(canvas, { still: matchMedia('(prefers-reduced-motion: reduce)').matches });
-      w.onpick = pick;
-      w.onzoom = (v) => {
-        near = v;
-        if (!v) picked = undefined;
-      };
-      w.onsky = (s) => {
-        const root = document.documentElement.style;
-        for (const [k, v] of [['top', s.top], ['mid', s.mid], ['low', s.low], ['ink', s.ink]]) root.setProperty(`--sky-${k}`, v);
-        document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content = s.top;
-      };
-      w.daylight(house.taste.light);
-      world = w;
-      (window as { world?: World }).world = w;
-      requestAnimationFrame(() => {
-        ready = true;
-        dispatchEvent(new Event('splash:ready'));
-      });
-      if (!welcome) setTimeout(() => void w.motion.wait(0.35).then(() => swing(true)));
+      Built = m.World;
+      return raise();
     }).catch((e) => {
       console.warn('No 3D house here:', e);
       welcome = false;
@@ -71,13 +55,60 @@
     };
   });
 
+  // ── Building the house, and another one in its place ──────────────────────────────────────────────
+  let Built: typeof World | undefined;
+  let gone = false;
+  let key = '';
+  /** Counts the houses: each has a canvas of its own. */
+  let built = $state(0);
+  async function raise() {
+    const plan = planOf(house.taste.building);
+    key = plan.key;
+    if (world) {
+      const old = world;
+      ready = near = false;
+      world = undefined;
+      scenes++;
+      if (!old.motion.still) await new Promise((r) => setTimeout(r, 300));
+      old.destroy();
+      built++;
+      await tick();
+      if (key !== plan.key) return;
+    }
+    const w = new Built!(canvas!, { still: matchMedia('(prefers-reduced-motion: reduce)').matches, plan });
+    w.onpick = pick;
+    w.onzoom = (v) => {
+      near = v;
+      if (!v) picked = undefined;
+    };
+    w.onsky = (s) => {
+      const root = document.documentElement.style;
+      for (const [k, v] of [['top', s.top], ['mid', s.mid], ['low', s.low], ['ink', s.ink]]) root.setProperty(`--sky-${k}`, v);
+      document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content = s.top;
+    };
+    w.daylight(house.taste.light);
+    world = w;
+    (window as { world?: World }).world = w;
+    requestAnimationFrame(() => {
+      ready = true;
+      dispatchEvent(new Event('splash:ready'));
+    });
+    if (!welcome) setTimeout(() => void w.motion.wait(0.35).then(() => void (world === w && swing(true))));
+  }
+  // What was changed in the editor happens once it's closed: the same house moves its rooms, another one is built.
+  $effect(() => {
+    if (!world || sheet) return;
+    const plan = planOf(house.taste.building);
+    untrack(() => (plan.key === key ? void world!.arrange(plan.rooms) : void raise()));
+  });
+
   // ── The page tells the house ──────────────────────────────────────────────────────────────────────
   $effect(() => {
     const looks = new Map(house.all.map((d) => [house.slot(d.duty), { level: d.status.level, due: d.status.due && !d.timer, running: !!d.timer }]));
     world?.show(looks);
   });
   $effect(() => world?.treasure(house.treasures, house.waiting));
-  $effect(() => world?.facade(['#ff8a3d', '#f4b81f', '#e9566a', '#3d9be0', '#3fb08a', '#9a7be8'][house.taste.facade], house.taste.number, house.taste.end));
+  $effect(() => world?.facade(['#ff8a3d', '#f4b81f', '#e9566a', '#3d9be0', '#3fb08a', '#9a7be8'][house.taste.facade], house.taste.number));
   $effect(() => {
     if (!world) return;
     world.noise.on = house.taste.sound;
@@ -138,6 +169,8 @@
     if (!world) return;
     const slot = house.slot(house.duties.find((d) => d.id === id)!);
     const mine = ++scenes;
+    // Its room isn't in the house: it's done all the same.
+    if (!world.has(slot)) return void (wasDue && !house.due.length && world.cheer());
     front = true;
     near = true;
     await world.play(slot);
@@ -156,7 +189,7 @@
     const slot = house.slot(duty);
     // First the scene, then the state, or the windows would be shut before they swing.
     world?.look(slot);
-    near = true;
+    near = !!world?.has(slot);
     const mine = ++scenes;
     const scene = world?.stop(slot);
     house.finish(id);
@@ -172,7 +205,7 @@
     picked = id;
     if (world && !front && !duty.prop.startsWith('bin-')) void swing(true);
     world?.look(house.slot(duty));
-    near = true;
+    near = !!world?.has(house.slot(duty));
   }
   function back() {
     picked = undefined;
@@ -228,16 +261,16 @@
 
 <div class="edge"></div>
 <div class={["stage", { ready }]}>
-  <canvas bind:this={canvas} aria-hidden="true"></canvas>
+  {#key built}<canvas bind:this={canvas} aria-hidden="true"></canvas>{/key}
   {#if world && !welcome}
     <!-- The same as the cards, for a finger on the house; the cards are what a screen reader gets. -->
-    <div class={["bubbles", { near }]} aria-hidden="true">
+    {#key world}<div class={["bubbles", { near }]} aria-hidden="true">
       {#each bubbles as b, i (b.id)}
         {const s = $derived(SIGN[b.prop])}
         <div class="pin" {@attach pin(b.slot)}><button type="button" tabindex="-1" style:--c={s.colour} style:--i={i} onclick={() => act(b.id)}><s.icon size={22} strokeWidth={2.3} /></button></div>
       {/each}
       {#if house.waiting}<div class="pin" {@attach pinGift}><button type="button" tabindex="-1" style:--c="#ff7a2f" onclick={unwrap}><Gift size={22} /></button></div>{/if}
-    </div>
+    </div>{/key}
   {/if}
 </div>
 
@@ -254,14 +287,15 @@
 
 <main>
   <div class={{ side: wide }} bind:clientHeight={dockHeight}>
-    <Dock {wide} {picked} {welcome} ondo={act} onshow={look} onfinish={finish} onlist={() => (sheet = 'list')} ontreasures={() => (sheet = 'treasures')} onadd={() => edit()} onwelcome={hello} />
+    <Dock {wide} {picked} {welcome} ondo={act} onshow={look} onfinish={finish} onlist={() => (sheet = 'list')} ontreasures={() => (sheet = 'treasures')} onadd={() => edit()} onwelcome={hello} onhouse={() => (sheet = 'house')} />
   </div>
 </main>
 
 <Duties bind:open={() => sheet === 'list', (v) => !v && sheet === 'list' && (sheet = undefined)} onedit={edit} />
 <Edit bind:open={() => sheet === 'edit', (v) => !v && sheet === 'edit' && (sheet = undefined)} id={editing} prop={wish} />
 <Treasures bind:open={() => sheet === 'treasures', (v) => !v && sheet === 'treasures' && (sheet = undefined)} onopen={unwrap} />
-<Settings bind:open={() => sheet === 'settings', (v) => !v && sheet === 'settings' && (sheet = undefined)} />
+<Settings bind:open={() => sheet === 'settings', (v) => !v && sheet === 'settings' && (sheet = undefined)} onhouse={() => (sheet = 'house')} />
+<House bind:open={() => sheet === 'house', (v) => !v && sheet === 'house' && (sheet = undefined)} />
 
 <style>
   /* iOS colours the strip behind the clock from the page's top edge: one solid band of the sky. */

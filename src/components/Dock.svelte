@@ -9,9 +9,9 @@
   import { nameOf, when } from '../lib/words.ts';
   import Card from './Card.svelte';
 
-  let { wide, picked, welcome, ondo, onshow, onfinish, onlist, ontreasures, onadd, onwelcome }: {
+  let { wide, picked, welcome, ondo, onshow, onfinish, onlist, ontreasures, onadd, onwelcome, onhouse }: {
     wide: boolean; picked: string | undefined; welcome: boolean; ondo: (id: string) => void; onshow: (id: string) => void; onfinish: (id: string) => void;
-    onlist: () => void; ontreasures: () => void; onadd: () => void; onwelcome: () => void;
+    onlist: () => void; ontreasures: () => void; onadd: () => void; onwelcome: () => void; onhouse: () => void;
   } = $props();
 
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -35,9 +35,9 @@
 
 <section class={["dock", { wide }]} aria-label={t('list.title')}>
   {#if welcome}
-    <div class="note" in:fly={{ y: 30, duration: still ? 0 : 400 }}>
+    <div class="note first" in:fly={{ y: 30, duration: still ? 0 : 400 }}>
       <p>{t('welcome.text')}</p>
-      <button type="button" class="big" onclick={onwelcome}>{t('welcome.open')}</button>
+      <div><button type="button" class="big second" onclick={onhouse}>{t('house.choose')}</button><button type="button" class="big" onclick={onwelcome}>{t('welcome.open')}</button></div>
     </div>
   {:else}
     {#if !house.duties.length}
@@ -91,6 +91,10 @@
   .note { display: flex; align-items: center; gap: 0.9rem; margin-inline: var(--gutter); padding: 0.9rem 1rem; border-radius: 24px; background: var(--card); box-shadow: 0 2px 0 rgb(12 24 60 / 0.14), 0 12px 26px -14px rgb(12 24 60 / 0.6); }
   .note p { flex: 1; line-height: 1.35; color: var(--ewo-fg-2); }
   .note strong { display: block; color: var(--ewo-fg); font-size: 1.06rem; }
+  .first { display: grid; }
+  .first div { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+  .first .big { flex: 1 1 auto; justify-content: center; }
+  .big.second { background: var(--ewo-fill-3); color: var(--ewo-fg); }
   .big { flex: none; display: inline-flex; align-items: center; gap: 0.4rem; min-height: 48px; padding: 0 1.2rem; border: 0; border-radius: 99px; background: var(--go); color: var(--go-ink); font-weight: 700; font-size: 1rem; }
 
   .wide { inset: auto max(var(--gutter), (100% - var(--page-w)) / 2) auto auto; top: 5.5rem; bottom: 1.5rem; width: 348px; display: flex; flex-direction: column; align-content: start; padding: 0; }

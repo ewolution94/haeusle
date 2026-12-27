@@ -2,11 +2,13 @@
 // (show), what to act out (play, stop) and where the page's own panels are (frame); it answers taps.
 import * as THREE from 'three';
 import type { PropId, TreasureId } from '../lib/duties.ts';
-import { Bits, box, bake, ball, clamp, ease, group, mix, Motion, put, weld } from './kit.ts';
+import type { Plan } from '../lib/plan.ts';
+import { Bits, box, bake, ball, clamp, clean, ease, group, mix, Motion, put, weld } from './kit.ts';
 import { cat } from './cat.ts';
 import { Noise, type Sound } from './noise.ts';
 import { rooms } from './rooms.ts';
-import { BLOCK, CHIMNEY, EDGE, GAP, ROOF, shell } from './shell.ts';
+import { form, GAP, STOREY, type Form } from './form.ts';
+import { shell } from './shell.ts';
 import { light, season } from './sky.ts';
 import { board, things, type Look, type Stage, type Thing } from './things.ts';
 import { treasures } from './treasures.ts';
@@ -17,14 +19,14 @@ export type Pick = { slot: Slot } | { gift: true } | { house: true } | { nothing
 export type Daylight = 'real' | 'day' | 'night';
 type Insets = { top: number; right: number; bottom: number; left: number };
 
-const TALL = 9.3;
-const WIDE = 6.7;
 const FOV = 24;
 const SLOW = 4.6, GLIDE = 9, HELD = 32;
-const AT = new THREE.Vector3(0, 4.15, 0);
 /** Shut, the house shows its corner; open, one looks into the rooms. Both towards the end wall's side. */
 const SHUT = { yaw: 0.56, pitch: 0.16, x: 0.3, near: 1.06 };
 const OPEN = { yaw: 0.22, pitch: 0.17, x: 0.12, near: 1 };
+
+/** Nothing above it is hidden. */
+const shown = (o: THREE.Object3D | null): boolean => !o || (o.visible && shown(o.parent));
 
 export class World {
   readonly motion = new Motion();
@@ -44,6 +46,7 @@ export class World {
   #fill = new THREE.DirectionalLight('#fff', 0.5);
   #lamps: THREE.PointLight[] = [];
   #house;
+  #home: THREE.Object3D;
   /** They stand in front of the kitchen, so they sink into the ground while somebody looks into a room. */
   #bins: THREE.Object3D;
   #sunk = false;
@@ -62,10 +65,16 @@ export class World {
   #gift: HTMLElement | undefined;
   #size = { w: 1, h: 1 };
   #insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
-  #pose = { yaw: 0.95, pitch: 0.1, near: 1.5, at: AT.clone() };
-  #want = { yaw: SHUT.yaw, pitch: SHUT.pitch, near: SHUT.near, at: AT.clone().setX(SHUT.x) };
+  /** The house that's built: another one takes another World. */
+  readonly form: Form;
+  /** What has to fit into the picture, and its middle. */
+  #tall: number;
+  #wide: number;
+  #at: THREE.Vector3;
+  #pose;
+  #want;
   /** Which end of the block the house stands at: 1 right, -1 left. */
-  #end: 1 | -1 = 1;
+  #end: 1 | -1;
   #zoomed = false;
   #front = 0;
   #light: Daylight = 'real';
@@ -89,8 +98,17 @@ export class World {
   #watch: ResizeObserver;
   #ends = new AbortController();
 
-  constructor(readonly canvas: HTMLCanvasElement, options: { still: boolean }) {
+  constructor(readonly canvas: HTMLCanvasElement, options: { still: boolean; plan: Plan }) {
     this.motion.still = options.still;
+    clean();
+    const f = (this.form = form(options.plan));
+    this.#end = f.side;
+    this.#tall = f.top + (f.pitched ? 2.1 : 1.56);
+    this.#wide = 2 * f.EDGE + 0.82;
+    this.#at = new THREE.Vector3(0, f.top / 2 + (f.pitched ? 0.05 : 0.28), 0);
+    const shut = this.#shut;
+    this.#pose = { yaw: 0.95 * f.side, pitch: 0.1, near: 1.5, at: this.#at.clone() };
+    this.#want = { yaw: shut.yaw * f.side, pitch: shut.pitch, near: shut.near, at: this.#at.clone().setX(shut.x * f.side) };
     const gl = (this.#gl = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' }));
     gl.setPixelRatio((this.#sharp.ratio = this.#sharp.best = Math.min(devicePixelRatio, 2)));
     gl.shadowMap.enabled = true;
@@ -104,9 +122,10 @@ export class World {
     const phone = Math.min(screen.width, screen.height) < 600;
     const street = group(this.#scene);
     this.#bins = group(street);
-    this.#house = shell(this.#scene, now, !phone);
-    const { home } = this.#house;
-    this.#rooms = rooms(home);
+    const home = (this.#home = group(this.#scene));
+    this.#rooms = rooms(home, f, options.plan);
+    void this.#rooms.arrange(options.plan.rooms);
+    this.#house = shell(this.#scene, home, this.#rooms, f, now, !phone);
 
     const sun = this.#sun;
     sun.castShadow = true;
@@ -115,14 +134,16 @@ export class World {
     sun.shadow.bias = -0.0006;
     sun.shadow.normalBias = 0.03;
     const c = sun.shadow.camera;
-    (c.left = -13), (c.right = 13), (c.top = 10), (c.bottom = -8), (c.near = 2), (c.far = 40);
+    (c.left = -f.EDGE - 10), (c.right = f.EDGE + 10), (c.top = f.top + 2.3), (c.bottom = -8), (c.near = 0.5), (c.far = 44);
     sun.target.position.set(0, 3.2, 0);
     this.#fill.position.set(2.5, 5, 14);
     this.#fill.target.position.set(0, 3, 0);
     this.#scene.add(sun, sun.target, this.#air, this.#fill, this.#fill.target);
-    for (const y of [1.75, 4.2, 6.3]) {
+    // Never more than three: each costs for every point of the picture.
+    const spots: [number, number][] = f.storeys === 1 ? [[-f.W / 4, 1.6], [f.W / 4, 1.6]] : f.storeys === 2 && f.cols === 3 ? [[-f.W / 4, STOREY], [f.W / 4, STOREY]] : Array.from({ length: Math.min(3, f.storeys) }, (_, i, { length } = { length: Math.min(3, f.storeys) }) => [0, ((i + 0.65) * f.storeys * STOREY) / length]);
+    for (const [x, y] of spots) {
       const l = new THREE.PointLight('#ffc27a', 0, 9, 1.1);
-      put(l, 0, y, 2.7, home);
+      put(l, x, f.floors[0] + y, 2.7, home);
       this.#lamps.push(l);
     }
 
@@ -130,8 +151,8 @@ export class World {
     const foam = new Bits(new THREE.SphereGeometry(0.09, 10, 8), new THREE.MeshStandardMaterial({ roughness: 0.4, transparent: true, opacity: 0.8 }), 160);
     this.#bits = [paper, foam];
     this.#scene.add(paper.mesh, foam.mesh);
-    const stage: Stage = (this.#stage = { home, street, bins: this.#bins, motion: this.motion, bits: paper, foam, noise: this.noise, season: () => season(Date.now()) });
-    for (const t of things(stage)) this.#things.set(t.id, t);
+    const stage: Stage = (this.#stage = { home, street, bins: this.#bins, motion: this.motion, bits: paper, foam, noise: this.noise, season: () => season(Date.now()), form: f, rooms: this.#rooms });
+    for (const t of things(stage, options.plan.washer)) this.#things.set(t.id, t);
     this.#board = board(stage);
     this.#board.things.forEach((t, i) => this.#things.set(`note:${i}`, t));
     this.#cat = cat(stage);
@@ -161,6 +182,7 @@ export class World {
     this.#ends.abort();
     this.#watch.disconnect();
     this.#gl.dispose();
+    this.#gl.forceContextLoss();
   }
 
   // ── What the page says ────────────────────────────────────────────────────────────────────────────
@@ -171,8 +193,8 @@ export class World {
       const look = looks.get(slot);
       if (slot.startsWith('note:')) this.#board.pads[Number(slot.slice(5))].set(look);
       else {
-        // Bins and the bath are only there for somebody who has them to do.
-        if (slot.startsWith('bin-') || slot === 'bath') t.root.visible = !!look;
+        // Bins are only there for somebody who has them to put out.
+        if (slot.startsWith('bin-')) t.root.visible = !!look;
         t.set(look ?? { level: 0, due: false, running: false });
       }
     }
@@ -202,18 +224,30 @@ export class World {
     this.#paused = v;
     this.#run();
   }
-  facade(colour: string, number: string, end: 'left' | 'right') {
-    const side = end === 'left' ? -1 : 1;
-    if (side !== this.#end) {
-      this.#end = side;
-      this.#pose.yaw *= -1;
-      this.#want.yaw *= -1;
-      this.#want.at.x *= -1;
-    }
-    this.#house.end(side);
-    (this.#weather.material as THREE.ShaderMaterial).uniforms.side.value = side;
+  facade(colour: string, number: string) {
     this.#house.front.colour(colour);
     this.#house.front.number(number);
+    this.#dirty();
+  }
+  /** Whether a duty's thing is in the house: its room may not be. */
+  has(slot: Slot) {
+    const t = this.#things.get(slot);
+    return !!t && (slot.startsWith('bin-') || (!!t.home && shown(t.home)));
+  }
+  /** Rooms change places; seen from outside with the front open they fly. */
+  async arrange(order: Plan['rooms']) {
+    if (order.join() === this.#rooms.order.join()) return;
+    const fly = this.isOpen;
+    this.look();
+    this.#cat.away(true);
+    if (fly) (await this.motion.wait(0.25), this.noise.play('whoosh'));
+    await this.#rooms.arrange(order, fly ? this.motion : undefined);
+    this.#house.repaint();
+    this.#cat.away(false);
+    if (fly) {
+      this.noise.play('thud');
+      this.#stage.bits.burst({ at: this.form.mid.clone().setZ(2.2), n: 40, colours: ['#ffffff', '#ffd23f', '#ff9ec2', '#7be0d2'], speed: 2.6, spread: 1, pull: 3, life: 1.1, size: 0.8, box: [this.form.W / 2, (this.form.storeys * STOREY) / 2, 0] });
+    }
     this.#dirty();
   }
   daylight(mode: Daylight) {
@@ -238,7 +272,7 @@ export class World {
     const disc = this.#disc.material as THREE.MeshBasicMaterial;
     disc.color.set(l.height > 0 ? '#fff3b8' : '#f4f1ff');
     // Up in the sky over the roofs, beside the chimney: always somewhere the phone can see it.
-    this.#disc.position.set(l.height > 0 ? mix(-7, 7, clamp(l.day)) : 3.6, l.height > 0 ? 9 + l.height * 6 : 12.6, -24);
+    this.#disc.position.set(l.height > 0 ? mix(-7, 7, clamp(l.day)) : 3.6, this.form.top + (l.height > 0 ? 1.3 + l.height * 6 : 4.9), -24);
     this.#disc.scale.setScalar(l.height > 0 ? 1 : 0.8);
     this.onsky({ top: l.top, mid: l.mid, low: l.low, ink: l.ink, night: l.night });
     this.#dirty();
@@ -268,16 +302,28 @@ export class World {
   }
   /** Goes near a thing; without one, back to where all of it can be seen. */
   look(slot?: Slot) {
-    const t = slot && this.#things.get(slot);
+    const t = slot && this.has(slot) ? this.#things.get(slot) : undefined;
     this.#zoomed = !!t;
     this.#sunk = !!slot && !slot.startsWith('bin-');
     this.#pace = SLOW;
-    if (t) Object.assign(this.#want, { at: t.focus.clone(), near: t.near, yaw: 0.14 * this.#end, pitch: 0.15 });
+    if (t) Object.assign(this.#want, { at: this.#from(t, t.focus), near: t.near * this.#scale, yaw: 0.14 * this.#end, pitch: 0.15 });
     else {
-      const h = this.isOpen ? OPEN : SHUT;
-      Object.assign(this.#want, { at: AT.clone().setX(h.x * this.#end), near: h.near, yaw: h.yaw * this.#end, pitch: h.pitch });
+      const h = this.isOpen ? OPEN : this.#shut;
+      Object.assign(this.#want, { at: this.#at.clone().setX(h.x * this.#end), near: h.near, yaw: h.yaw * this.#end, pitch: h.pitch });
     }
     this.#dirty();
+  }
+  /** In the middle of a block there's no corner to see. */
+  get #shut() {
+    return this.form.free.length ? SHUT : { ...SHUT, yaw: 0.34, x: 0.1 };
+  }
+  /** A place of a thing's, measured from its room, in the world. */
+  #from(t: Thing, at: THREE.Vector3) {
+    return t.home ? t.home.localToWorld(at.clone()) : at.clone();
+  }
+  /** How near a thing is looked at was tried out in a house of three storeys and two rooms; others are nearer or further. */
+  get #scale() {
+    return this.#span(9.3, 6.7) / this.#span(this.#tall, this.#wide);
   }
   /** The page hears when the view goes near or back out. */
   onzoom: (near: boolean) => void = () => {};
@@ -286,11 +332,11 @@ export class World {
   }
   async play(slot: Slot) {
     const t = this.#things.get(slot);
-    if (!t) return;
+    if (!t || !this.has(slot)) return;
     if (!this.isOpen && !slot.startsWith('bin-')) await this.open(true);
     this.look(slot);
     await this.motion.wait(0.45);
-    this.#cat.look(t.anchor.y);
+    this.#cat.look(this.#from(t, t.anchor).y);
     await t.play();
   }
   async stop(slot: Slot) {
@@ -299,7 +345,7 @@ export class World {
   async openGift(id: TreasureId) {
     this.#want.at.set(0.9, 1.9, 2.9);
     this.#pace = SLOW;
-    this.#want.near = 0.55;
+    this.#want.near = 0.55 * this.#scale;
     this.#want.yaw = 0.05;
     this.#zoomed = true;
     await this.motion.wait(0.5);
@@ -310,11 +356,11 @@ export class World {
   }
   /** All done: the house is pleased. */
   async cheer() {
-    const { home } = this.#house;
+    const home = this.#home;
     this.noise.play('tada');
     const colours = ['#ff5d8f', '#ffd23f', '#5de0ff', '#8dff7a', '#ffffff', '#c08cff'];
     for (let i = 0; i < 4; i++) {
-      this.#stage.bits.burst({ at: CHIMNEY.clone().add(new THREE.Vector3(0, 0.3, 0.2)), n: 46, colours, speed: 5.2, dir: [0.35, 1.1, 0.5], spread: 0.55, pull: 4.4, life: 2.6, size: 1.25 });
+      this.#stage.bits.burst({ at: this.form.chimney.clone().add(new THREE.Vector3(0, 0.3, 0.2)), n: 46, colours, speed: 5.2, dir: [0.35, 1.1, 0.5], spread: 0.55, pull: 4.4, life: 2.6, size: 1.25 });
       void this.motion.run(0.42, (t) => {
         const q = Math.sin(t * Math.PI * 2) * 0.035 * (1 - i * 0.2);
         home.scale.set(1 - q * 0.6, 1 + q, 1);
@@ -339,12 +385,12 @@ export class World {
     const look = { winter: ['#ffffff', 0.55, 0.075, 1], spring: ['#ffb3cf', 0.5, 0.085, 0.3], summer: ['#fff27a', -0.05, 0.075, 0.22], autumn: ['#ee8a33', 0.75, 0.12, 0.35] }[now] as [string, number, number, number];
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
-      uniforms: { side: { value: 1 }, t: { value: 0 }, colour: { value: new THREE.Color(look[0]) }, fall: { value: look[1] }, size: { value: look[2] }, some: { value: look[3] }, scale: { value: 1 }, glow: { value: now === 'summer' ? 1 : 0 }, night: { value: 0 } },
+      uniforms: { side: { value: this.form.side }, t: { value: 0 }, colour: { value: new THREE.Color(look[0]) }, fall: { value: look[1] }, size: { value: look[2] }, some: { value: look[3] }, scale: { value: 1 }, glow: { value: now === 'summer' ? 1 : 0 }, night: { value: 0 } },
       // Nothing falls through the roofs: the blocks are left out, the gaps between them aren't.
       vertexShader: `attribute float r; uniform float side, t, fall, size, scale, some, glow, night; varying float a;
         void main() { vec3 p = position; float v = fall * (0.6 + r);
           p.y = mod(p.y - t * v, 15.0); p.x += sin(t * (0.5 + r) + r * 40.0) * 0.6; p.z += cos(t * 0.4 + r * 25.0) * 0.4;
-          bool house = mod(p.x * side - ${EDGE.toFixed(2)}, ${(BLOCK + GAP).toFixed(2)}) > ${GAP.toFixed(2)} && abs(p.z) < 2.15 && p.y < ${ROOF.toFixed(2)};
+          bool house = mod(p.x * side - ${this.form.R.toFixed(2)}, ${(this.form.BLOCK + GAP).toFixed(2)}) > ${GAP.toFixed(2)} && abs(p.z) < 2.15 && p.y < ${this.form.top.toFixed(2)} - ${this.form.pitched ? 'abs(p.z) * 0.9' : '0.0'};
           a = (r < some ? 1.0 : 0.0) * (house ? 0.0 : 1.0) * smoothstep(0.0, 0.5, p.y) * smoothstep(15.0, 13.5, p.y);
           if (glow > 0.5) { p.y = mod(position.y, 3.0) + sin(t + r * 60.0) * 0.4 + 0.5; a *= night * max(0.0, sin(t * 1.7 + r * 90.0)); }
           vec4 q = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * q; gl_PointSize = a > 0.0 ? size * (0.6 + r * 0.8) * scale / -q.z : 0.0; }`,
@@ -389,6 +435,15 @@ export class World {
     this.#busy = 0.4;
     this.#stale = true;
   }
+  /** How far away something so tall and wide just fits between the panels. */
+  #span(tall: number, wide: number) {
+    const { w, h } = this.#size;
+    const i = this.#insets;
+    const half = Math.tan((FOV * Math.PI) / 360);
+    const freeH = Math.max(120, h - i.top - i.bottom) / h;
+    const freeW = Math.max(120, w - i.left - i.right) / w;
+    return Math.max(tall / (2 * half * freeH), wide / (2 * half * this.#cam.aspect * freeW));
+  }
   /** How far the view still is from where it wants to be. */
   #off = 0;
   #place(dt: number) {
@@ -404,12 +459,7 @@ export class World {
       b.y = Math.abs(deep - b.y) < 0.01 ? deep : b.y + (deep - b.y) * (1 - Math.exp(-dt * 7));
       this.#stale = true;
     }
-    const { w, h } = this.#size;
-    const i = this.#insets;
-    const half = Math.tan((FOV * Math.PI) / 360);
-    const freeH = Math.max(120, h - i.top - i.bottom) / h;
-    const freeW = Math.max(120, w - i.left - i.right) / w;
-    const far = Math.max(TALL / (2 * half * freeH), WIDE / (2 * half * this.#cam.aspect * freeW)) * p.near + 1.8;
+    const far = this.#span(this.#tall, this.#wide) * p.near + 1.8;
     this.#cam.position.set(p.at.x + Math.sin(p.yaw) * Math.cos(p.pitch) * far, p.at.y + Math.sin(p.pitch) * far, p.at.z + Math.cos(p.yaw) * Math.cos(p.pitch) * far);
     this.#cam.lookAt(p.at);
     // The soft light walks along, and what stands between the eye and the house makes way.
@@ -422,7 +472,7 @@ export class World {
   }
   #v = new THREE.Vector3();
   #pin(el: HTMLElement, at: THREE.Vector3, shown: boolean) {
-    const p = this.#house.home.localToWorld(this.#v.copy(at)).project(this.#cam);
+    const p = this.#v.copy(at).project(this.#cam);
     const { w, h } = this.#size;
     const x = ((p.x + 1) / 2) * w;
     const y = ((1 - p.y) / 2) * h;
@@ -488,7 +538,7 @@ export class World {
       for (const c of this.#clouds) c.position.x = c.userData.x + Math.sin(t * 0.03 + c.userData.x) * 2.2;
       if ((this.#smoke -= dt) < 0) {
         this.#smoke = 0.7;
-        this.#stage.foam.burst({ at: CHIMNEY.clone().add(new THREE.Vector3(0, 0.1, 0)), n: 1, colours: ['#ffffff'], speed: 0.6, dir: [0.35, 1, 0], spread: 0.12, pull: -0.25, drag: 0.4, life: 3.4, size: 2, grow: true });
+        this.#stage.foam.burst({ at: this.form.chimney.clone().add(new THREE.Vector3(0, 0.1, 0)), n: 1, colours: ['#ffffff'], speed: 0.6, dir: [0.35, 1, 0], spread: 0.12, pull: -0.25, drag: 0.4, life: 3.4, size: 2, grow: true });
       }
     }
     for (const b of this.#bits) b.tick(dt);
@@ -505,8 +555,11 @@ export class World {
       this.#gl.shadowMap.needsUpdate = true;
     }
     this.#gl.render(this.#scene, this.#cam);
-    for (const [slot, el] of this.#bubbles) this.#pin(el, this.#things.get(slot)!.anchor, slot.startsWith('bin-') ? !this.#behind : this.#front > 0.8 && !this.#behind);
-    if (this.#gift) this.#pin(this.#gift, this.#v.set(1.05, 1.0, 2.95).clone(), !this.#behind);
+    for (const [slot, el] of this.#bubbles) {
+      const t = this.#things.get(slot)!;
+      this.#pin(el, this.#from(t, t.anchor), !this.#behind && this.has(slot) && (slot.startsWith('bin-') || this.#front > 0.8));
+    }
+    if (this.#gift) this.#pin(this.#gift, new THREE.Vector3(1.05, 1.0, 2.95), !this.#behind);
   }
   /** The eye is behind the house, or beside it: nothing in the rooms can be tapped through the wall. */
   get #behind() {
@@ -526,7 +579,7 @@ export class World {
     const turn = (dx: number) => {
       const k = 0.0062 * (this.#zoomed ? 0.6 : 1);
       // All the way round, but not through the neighbours: from their side to the garden and a bit further.
-      this.#want.yaw = clamp((this.#want.yaw - dx * k) * this.#end, -0.85, this.#zoomed && this.isOpen ? 0.95 : 3.7) * this.#end;
+      this.#want.yaw = clamp((this.#want.yaw - dx * k) * this.#end, -0.85, (this.#zoomed && this.isOpen) || this.form.right ? 0.95 : 3.7) * this.#end;
     };
     el.addEventListener('pointerdown', (e) => {
       if (e.button) return;
@@ -562,8 +615,10 @@ export class World {
       this.#want.pitch = clamp(this.#want.pitch + dy * k * 0.7, 0.02, 0.75);
       // Near something, a finger also moves along it.
       if (this.#want.near < 0.9) {
-        this.#want.at.x = clamp(this.#want.at.x - dx * 0.006 * this.#want.near, -2.6, 2.6);
-        this.#want.at.y = clamp(this.#want.at.y + dy * 0.012 * this.#want.near, 0.6, ROOF);
+        const near = this.#want.near / this.#scale;
+        const half = this.form.W / 2 - 0.2;
+        this.#want.at.x = clamp(this.#want.at.x - dx * 0.006 * near, -half, half);
+        this.#want.at.y = clamp(this.#want.at.y + dy * 0.012 * near, 0.6, this.form.top);
       }
     }, o);
     const up = (e: PointerEvent) => {
@@ -588,9 +643,9 @@ export class World {
   }
   #zoom(by: number) {
     this.#pace = this.#held.size ? HELD : GLIDE;
-    this.#want.near = clamp(this.#want.near * by, 0.32, 1.25);
+    this.#want.near = clamp(this.#want.near * by, 0.32 * this.#scale, 1.25);
     // Going back out, the whole house comes back to the middle.
-    if (by > 1) this.#want.at.lerp(AT, clamp((by - 1) * 3));
+    if (by > 1) this.#want.at.lerp(this.#at, clamp((by - 1) * 3));
     const near = this.#want.near < 0.88;
     if (near !== this.#zoomed) this.onzoom((this.#zoomed = near));
     this.#dirty();
@@ -599,7 +654,7 @@ export class World {
     const b = this.canvas.getBoundingClientRect();
     const ray = new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2(((x - b.left) / b.width) * 2 - 1, 1 - ((y - b.top) / b.height) * 2), this.#cam);
-    const nearest = (list: THREE.Object3D[]) => ray.intersectObjects(list, false)[0]?.distance ?? Infinity;
+    const nearest = (list: THREE.Object3D[]) => ray.intersectObjects(list.filter((o) => shown(o.parent)), false)[0]?.distance ?? Infinity;
     const best = { d: Infinity, run: () => {} };
     const offer = (d: number, run: () => void) => d < best.d && ((best.d = d), (best.run = run));
     if (this.#treasures.gift.root.visible) offer(nearest([this.#treasures.gift.touch]), () => this.onpick({ gift: true }));
@@ -614,12 +669,12 @@ export class World {
     if (inside) offer(nearest([this.#cat.touch]) - 0.4, () => void this.#cat.pet());
     if (best.d < Infinity) return best.run();
     // The house as a whole.
-    const hull = new THREE.Box3(new THREE.Vector3(-2.9, 0, -1.9), new THREE.Vector3(2.9, ROOF, 2));
+    const hull = new THREE.Box3(new THREE.Vector3(-this.form.EDGE, 0, -1.9), new THREE.Vector3(this.form.EDGE, this.form.top, 2));
     this.onpick(ray.ray.intersectsBox(hull) ? { house: true } : { nothing: true });
   }
   /** For the tests: where a thing is on the screen. */
   where(slot: Slot) {
-    const p = this.#house.home.localToWorld(this.#things.get(slot)!.hits[0].getWorldPosition(new THREE.Vector3())).project(this.#cam);
+    const p = this.#things.get(slot)!.hits[0].getWorldPosition(new THREE.Vector3()).project(this.#cam);
     const b = this.canvas.getBoundingClientRect();
     return { x: b.left + ((p.x + 1) / 2) * b.width, y: b.top + ((1 - p.y) / 2) * b.height };
   }
