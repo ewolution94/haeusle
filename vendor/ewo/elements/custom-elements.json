@@ -327,11 +327,15 @@
             {
               "description": "The tick box in front of each answer, with `multiple`.",
               "name": "box"
+            },
+            {
+              "description": "The dot of an answer that has a colour.",
+              "name": "swatch"
             }
           ],
           "slots": [
             {
-              "description": "`<option value>` elements, one per answer; `data-only` on one makes it stand alone.",
+              "description": "`<option value>` elements, one per answer; `data-only` on one makes it stand alone, `data-swatch` puts a dot of that colour in front.",
               "name": ""
             }
           ],
@@ -6882,6 +6886,516 @@
           "declaration": {
             "name": "toast",
             "module": "toaster.js"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "tour-offer.js",
+      "declarations": [
+        {
+          "kind": "class",
+          "description": "A small card in the corner that offers a tour (or anything else worth one question).",
+          "name": "EwoTourOffer",
+          "cssProperties": [
+            {
+              "name": "--ewo-tour-offer-right"
+            },
+            {
+              "name": "--ewo-tour-offer-bottom"
+            },
+            {
+              "name": "--ewo-tour-offer-z"
+            }
+          ],
+          "slots": [
+            {
+              "description": "What's offered, in a line.",
+              "name": ""
+            }
+          ],
+          "members": [
+            {
+              "kind": "field",
+              "name": "styles",
+              "type": {
+                "text": "array"
+              },
+              "static": true,
+              "default": "[styles]"
+            },
+            {
+              "kind": "field",
+              "name": "#unlang",
+              "privacy": "private",
+              "type": {
+                "text": "() => void | undefined"
+              }
+            },
+            {
+              "kind": "method",
+              "name": "#render",
+              "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "innerHTML",
+              "default": "` <p class=\"heading\" id=\"heading\"></p> <p class=\"text\"><slot></slot></p> <div class=\"actions\"> <button class=\"start\" part=\"start\" type=\"button\"></button> <button class=\"later\" part=\"later\" type=\"button\"></button> </div>`"
+            }
+          ],
+          "events": [
+            {
+              "description": "Yes.",
+              "name": "start"
+            },
+            {
+              "description": "Not now. The app takes the card away after either.",
+              "name": "later"
+            }
+          ],
+          "attributes": [
+            {
+              "name": "heading",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
+              "name": "start-label",
+              "type": {
+                "text": "string"
+              },
+              "description": "Instead of \"Show me\"."
+            },
+            {
+              "name": "later-label",
+              "type": {
+                "text": "string"
+              },
+              "description": "Instead of \"Not now\"."
+            }
+          ],
+          "superclass": {
+            "name": "EwoElement",
+            "module": "/packages/elements/src/base"
+          },
+          "tagName": "ewo-tour-offer",
+          "customElement": true
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "EwoTourOffer",
+          "declaration": {
+            "name": "EwoTourOffer",
+            "module": "tour-offer.js"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "tour.js",
+      "declarations": [
+        {
+          "kind": "class",
+          "description": "A walk through the real screen: one part lit at a time, with a card beside it.",
+          "name": "EwoTour",
+          "cssProperties": [
+            {
+              "name": "--ewo-tour-shade"
+            },
+            {
+              "name": "--ewo-tour-ring"
+            },
+            {
+              "name": "--ewo-tour-ring-radius"
+            },
+            {
+              "name": "--ewo-tour-button-radius"
+            }
+          ],
+          "cssParts": [
+            {
+              "name": "dialog"
+            },
+            {
+              "name": "shade"
+            },
+            {
+              "name": "ring"
+            },
+            {
+              "name": "card"
+            },
+            {
+              "name": "skip"
+            },
+            {
+              "name": "back"
+            },
+            {
+              "name": "next"
+            }
+          ],
+          "slots": [
+            {
+              "description": "The steps, one child each: `data-target` (a selector on the page) and `data-key` (named in `step`).",
+              "name": ""
+            }
+          ],
+          "members": [
+            {
+              "kind": "field",
+              "name": "styles",
+              "type": {
+                "text": "array"
+              },
+              "static": true,
+              "default": "[styles]"
+            },
+            {
+              "kind": "field",
+              "name": "#dialog",
+              "privacy": "private",
+              "type": {
+                "text": "HTMLDialogElement"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "#shade",
+              "privacy": "private",
+              "type": {
+                "text": "HTMLElement"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "#ring",
+              "privacy": "private",
+              "type": {
+                "text": "HTMLElement"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "#card",
+              "privacy": "private",
+              "type": {
+                "text": "HTMLElement"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "#slot",
+              "privacy": "private",
+              "type": {
+                "text": "HTMLSlotElement"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "#count",
+              "privacy": "private",
+              "type": {
+                "text": "HTMLElement"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "#skip",
+              "privacy": "private",
+              "type": {
+                "text": "HTMLButtonElement"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "#back",
+              "privacy": "private",
+              "type": {
+                "text": "HTMLButtonElement"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "#next",
+              "privacy": "private",
+              "type": {
+                "text": "HTMLButtonElement"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "#live",
+              "privacy": "private",
+              "type": {
+                "text": "HTMLElement"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "#index",
+              "privacy": "private",
+              "type": {
+                "text": "number"
+              },
+              "default": "0"
+            },
+            {
+              "kind": "field",
+              "name": "#frame",
+              "privacy": "private",
+              "type": {
+                "text": "number"
+              },
+              "default": "0"
+            },
+            {
+              "kind": "field",
+              "name": "#target",
+              "privacy": "private",
+              "type": {
+                "text": "Element | null"
+              },
+              "default": "null"
+            },
+            {
+              "kind": "field",
+              "name": "#sizes",
+              "privacy": "private",
+              "type": {
+                "text": "ResizeObserver"
+              },
+              "default": "new ResizeObserver(() => this.#place())"
+            },
+            {
+              "kind": "field",
+              "name": "#closing",
+              "privacy": "private",
+              "type": {
+                "text": "boolean"
+              },
+              "default": "false"
+            },
+            {
+              "kind": "field",
+              "name": "#opener",
+              "privacy": "private",
+              "type": {
+                "text": "HTMLElement | null"
+              },
+              "default": "null"
+            },
+            {
+              "kind": "field",
+              "name": "#unlang",
+              "privacy": "private",
+              "type": {
+                "text": "() => void | undefined"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "open"
+            },
+            {
+              "kind": "field",
+              "name": "step",
+              "description": "The step shown, from 0.",
+              "readonly": true
+            },
+            {
+              "kind": "method",
+              "name": "show"
+            },
+            {
+              "kind": "method",
+              "name": "close"
+            },
+            {
+              "kind": "method",
+              "name": "goTo",
+              "parameters": [
+                {
+                  "name": "index",
+                  "type": {
+                    "text": "number"
+                  }
+                }
+              ],
+              "description": "Goes to a step; past either end, nothing happens."
+            },
+            {
+              "kind": "method",
+              "name": "#steps",
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "#render",
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "#show",
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "#follow",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "selector",
+                  "type": {
+                    "text": "string | undefined"
+                  }
+                }
+              ],
+              "description": "Finds the target, waits until it stands still, then keeps up with it."
+            },
+            {
+              "kind": "field",
+              "name": "#moved",
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "#keepUp",
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "#stop",
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "#place",
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "#requestClose",
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "#sync",
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "#finish",
+              "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "innerHTML",
+              "default": "` <dialog part=\"dialog\" tabindex=\"-1\" autofocus> <div class=\"shade\" part=\"shade\"></div> <div class=\"ring\" part=\"ring\" hidden></div> <div class=\"card\" part=\"card\"> <slot></slot> <p class=\"live\" aria-live=\"polite\"></p> <footer> <span class=\"count\"></span> <button class=\"skip\" part=\"skip\" type=\"button\"></button> <button class=\"back\" part=\"back\" type=\"button\"></button> <button class=\"next\" part=\"next\" type=\"button\"></button> </footer> </div> </dialog>`"
+            }
+          ],
+          "events": [
+            {
+              "description": "A step is about to be shown; `detail.index`, `detail.key`.",
+              "name": "step"
+            },
+            {
+              "description": "Cancelable: Escape or Skip asked to close.",
+              "name": "cancel"
+            },
+            {
+              "description": "The last step's button was pressed.",
+              "name": "done"
+            },
+            {
+              "description": "After it has closed; put back what the steps changed.",
+              "name": "close"
+            }
+          ],
+          "attributes": [
+            {
+              "name": "open",
+              "type": {
+                "text": "boolean"
+              }
+            },
+            {
+              "name": "label",
+              "type": {
+                "text": "string"
+              },
+              "description": "Accessible name of the tour."
+            },
+            {
+              "name": "next-label",
+              "type": {
+                "text": "string"
+              },
+              "description": "Instead of \"Next\"."
+            },
+            {
+              "name": "back-label",
+              "type": {
+                "text": "string"
+              },
+              "description": "Instead of \"Back\"."
+            },
+            {
+              "name": "done-label",
+              "type": {
+                "text": "string"
+              },
+              "description": "The last step's button, instead of \"Done\"."
+            },
+            {
+              "name": "skip-label",
+              "type": {
+                "text": "string"
+              },
+              "description": "Instead of \"Skip\"."
+            }
+          ],
+          "superclass": {
+            "name": "EwoElement",
+            "module": "/packages/elements/src/base"
+          },
+          "tagName": "ewo-tour",
+          "customElement": true
+        },
+        {
+          "kind": "function",
+          "name": "tourMemory",
+          "parameters": [
+            {
+              "name": "key",
+              "type": {
+                "text": "string"
+              }
+            }
+          ],
+          "description": "What a device remembers about a tour. Without storage nobody is asked, and a handover is lost.\n\n`key` is the app's own (\"planum:tour\")."
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "EwoTour",
+          "declaration": {
+            "name": "EwoTour",
+            "module": "tour.js"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "tourMemory",
+          "declaration": {
+            "name": "tourMemory",
+            "module": "tour.js"
           }
         }
       ]

@@ -19,8 +19,20 @@ npm run dev        # http://localhost:8330
 npm run check && npm test
 npm run build && npm run test:e2e   # Playwright from ../folio, on the Mac only
 PORT=8331 npm start
-node tools/icons.mjs                # the icons from public/icon.svg
 ```
 
-Shared parts are Folio's, in `vendor/ewo`. Server variables: `PORT`, `HOST`, `HAEUSLE_CENSUS`.
-Not deployed yet; the story and what's open: `../plans/house-duties.md`.
+Shared parts are Folio's, in `vendor/ewo` (`npm run vendor -- haeusle` there). The icon and the splash come from
+`development/plans/app-icons` and `plans/splash-rollout`; the story and what's open: `plans/house-duties.md`.
+
+## Deploy (NAS)
+
+A push to `release` is the deploy: CI (`ci.yml`) checks, `docker-publish.yml` publishes
+`ghcr.io/ewolution94/haeusle:latest`, and the shared Watchtower pulls it. The stack is
+`deploy/portainer-stack.yml`; the app is at haeusle.ewolution.cloud, open to anyone with the address, since
+everybody only ever sees the house kept in their own browser. Not indexed, not counted, nothing sent.
+
+| Variable | Default | |
+|---|---|---|
+| `PORT` | `8080` | The port to listen on. |
+| `HOST` | `0.0.0.0` | |
+| `TZ` | `Europe/Berlin` | For the log only: the duties go by the device's clock. |

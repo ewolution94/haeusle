@@ -1,8 +1,10 @@
 import { EwoElement } from './base';
+/** `swatch` is any CSS colour: a dot in front of the label, for picking a colour or a theme. */
 export type ChoiceOption = {
     value: string;
     label: string;
     only?: boolean;
+    swatch?: string;
 };
 /**
  * A row of answers that starts empty: one of them, or several with `multiple`.
@@ -18,12 +20,13 @@ export type ChoiceOption = {
  * @attr {'md' | 'sm'} size - `md` options are at least 44 px tall, `sm` 34 px.
  * @attr {boolean} required - In a form, empty is invalid.
  * @attr {boolean} disabled
- * @slot - `<option value>` elements, one per answer; `data-only` on one makes it stand alone.
+ * @slot - `<option value>` elements, one per answer; `data-only` on one makes it stand alone, `data-swatch` puts a dot of that colour in front.
  * @fires change - `detail: { value, values }` after the user picks: `value` the first chosen (or ''), `values` all of them.
  * @fires input - Same, fired first.
  * @csspart group - The row.
  * @csspart option - Each answer; a chosen one also has `selected`.
  * @csspart box - The tick box in front of each answer, with `multiple`.
+ * @csspart swatch - The dot of an answer that has a colour.
  */
 export declare class EwoChoice extends EwoElement {
     #private;

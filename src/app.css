@@ -10,8 +10,6 @@
 @property --sky-low { syntax: '<color>'; inherits: true; initial-value: #def3f3; }
 
 :root {
-  --ewo-accent: light-dark(#b4430a, #ffa468);
-  --ewo-accent-2: light-dark(#1c5fa8, #7fc4ff);
   --ewo-accent-ink: light-dark(#ffffff, #1a0f08);
   --ewo-sans: 'Gabarito Variable', system-ui, sans-serif;
   --page-w: 1240px;

@@ -10,7 +10,7 @@
 // can produce this from custom-elements.json.
 
 import type { DOMAttributes, HTMLAttributes, Key, Ref } from 'react';
-import type { EwoBadge, EwoButton, EwoChoice, ChoiceOption, EwoColourPicker, ColourSwatch, EwoField, EwoReorder, EwoTileGrid, EwoTable, EwoEmblem, EwoEmblemMaker, EwoEmpty, EwoGuide, EwoHalftone, EwoSegmented, EwoSettingsBasics, EwoSettingsButton, EwoSettingsSections, EwoSheet, EwoSkeleton, EwoSlotReel, EwoSlider, EwoConnection, EwoSwitch, EwoThemeToggle, EwoTicks, EwoToaster, LanguageChoice, SegmentedOption, SettingsThemeChoice, Tick, Tiles } from './index';
+import type { EwoBadge, EwoButton, EwoChoice, ChoiceOption, EwoColourPicker, ColourSwatch, EwoField, EwoReorder, EwoTileGrid, EwoTable, EwoEmblem, EwoEmblemMaker, EwoEmpty, EwoGuide, EwoHalftone, EwoTour, EwoTourOffer, EwoSegmented, EwoSettingsBasics, EwoSettingsButton, EwoSettingsSections, EwoSheet, EwoSkeleton, EwoSlotReel, EwoSlider, EwoConnection, EwoSwitch, EwoThemeToggle, EwoTicks, EwoToaster, LanguageChoice, SegmentedOption, SettingsThemeChoice, Tick, Tiles } from './index';
 
 type Base<E> = Omit<HTMLAttributes<E>, 'onChange' | 'onInput' | 'onLoad' | 'onError' | 'onCancel' | 'onClose'> &
   Pick<DOMAttributes<E>, 'children'> & {
@@ -174,6 +174,8 @@ declare module 'react' {
       'ewo-toaster': Base<EwoToaster> & { position?: 'bottom' | 'top' };
       'ewo-connection': Base<EwoConnection> & { state?: 'connecting' | 'reconnecting' | 'online'; 'connecting-label'?: string; 'reconnecting-label'?: string; 'back-label'?: string };
       'ewo-sheet': Base<EwoSheet> & { open?: boolean; label?: string; wide?: boolean; placement?: 'center' | 'top'; oncancel?: Handler<void>; onclose?: Handler<void>; onback?: Handler<{ key: boolean }> };
+      'ewo-tour': Base<EwoTour> & { open?: boolean; label?: string; 'next-label'?: string; 'back-label'?: string; 'done-label'?: string; 'skip-label'?: string; oncancel?: Handler<void>; onclose?: Handler<void>; ondone?: Handler<void>; onstep?: Handler<{ index: number; key: string }> };
+      'ewo-tour-offer': Base<EwoTourOffer> & { heading?: string; 'start-label'?: string; 'later-label'?: string; onstart?: Handler<void>; onlater?: Handler<void> };
       'ewo-guide': Base<EwoGuide> & { open?: boolean; label?: string; 'next-label'?: string; 'back-label'?: string; 'done-label'?: string; 'skip-label'?: string; oncancel?: Handler<void>; onclose?: Handler<void>; ondone?: Handler<void>; onpage?: Handler<{ index: number }> };
       'ewo-slot-reel': Base<EwoSlotReel> & { rows?: 1 | 3 | '1' | '3'; rest?: number; ontick?: Handler<{ index: number }>; onland?: Handler<{ index: number }> };
       'ewo-theme-toggle': Base<EwoThemeToggle> & { cycle?: boolean; 'label-light'?: string; 'label-dark'?: string };

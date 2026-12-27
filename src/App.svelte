@@ -53,11 +53,15 @@
       w.daylight(house.taste.light);
       world = w;
       (window as { world?: World }).world = w;
-      requestAnimationFrame(() => (ready = true));
+      requestAnimationFrame(() => {
+        ready = true;
+        dispatchEvent(new Event('splash:ready'));
+      });
       if (!welcome) setTimeout(() => void w.motion.wait(0.35).then(() => swing(true)));
     }).catch((e) => {
       console.warn('No 3D house here:', e);
       welcome = false;
+      dispatchEvent(new Event('splash:ready'));
       toast(t('say.no3d'), { duration: 9000 });
     });
     return () => {

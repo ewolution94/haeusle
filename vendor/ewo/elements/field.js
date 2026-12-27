@@ -5,6 +5,8 @@ var r = t`
     --_h: 38px;
     --_font: var(--ewo-text-md);
     display: grid;
+    /* A browser's own date field asks for more than a narrow column has: it may shrink. */
+    grid-template-columns: minmax(0, 1fr);
     /* Stretched by its grid or flex row (a neighbour with a hint), the field keeps its label and box together. */
     align-content: start;
     gap: 6px;

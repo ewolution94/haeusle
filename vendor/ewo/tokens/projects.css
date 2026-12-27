@@ -129,6 +129,13 @@
   /* Mememaker: the orange its deck opens on, with the cat's yellow beside it */
   --ewo-project-mememaker:   light-dark(#b93c0f, #ff8a5f);
   --ewo-project-mememaker-2: light-dark(#8a6200, #ffc83d);
+  /* Rewind: monochrome itself (each app's own colour marks its place on the ruler); the ice blue of its
+     icon, deeper on light, with the icon's orange edge beside it */
+  --ewo-project-rewind:   light-dark(#1f6a8c, #a4c8df);
+  --ewo-project-rewind-2: light-dark(#c8401f, #ff7d60);
+  /* Häusle: the front's orange, with the blue of its door and the sky beside it */
+  --ewo-project-haeusle:   light-dark(#b4430a, #ffa468);
+  --ewo-project-haeusle-2: light-dark(#1c5fa8, #7fc4ff);
 }
 
 [data-ewo-project='clinch']  { --ewo-accent: var(--ewo-project-clinch);  --ewo-accent-2: var(--ewo-project-clinch-2); }
@@ -163,6 +170,8 @@
 [data-ewo-project='arcanum'] { --ewo-accent: var(--ewo-project-arcanum); --ewo-accent-2: var(--ewo-project-arcanum-2); }
 [data-ewo-project='taeterle'] { --ewo-accent: var(--ewo-project-taeterle); --ewo-accent-2: var(--ewo-project-taeterle-2); }
 [data-ewo-project='mememaker'] { --ewo-accent: var(--ewo-project-mememaker); --ewo-accent-2: var(--ewo-project-mememaker-2); }
+[data-ewo-project='rewind'] { --ewo-accent: var(--ewo-project-rewind); --ewo-accent-2: var(--ewo-project-rewind-2); }
+[data-ewo-project='haeusle'] { --ewo-accent: var(--ewo-project-haeusle); --ewo-accent-2: var(--ewo-project-haeusle-2); }
 [data-ewo-project='cantina'],
 [data-ewo-project='census'],
 [data-ewo-project='landing'] { --ewo-accent: var(--ewo-fg-2); --ewo-accent-2: var(--ewo-fg); }

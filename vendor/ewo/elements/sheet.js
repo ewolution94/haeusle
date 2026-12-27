@@ -157,6 +157,8 @@ var d = t`
 		let e = this.#e = this.root.querySelector("dialog");
 		e.addEventListener("cancel", (t) => {
 			t.target === e && (t.preventDefault(), this.#o());
+		}), e.addEventListener("close", (t) => {
+			t.target === e && this.isConnected && this.open && !this.#t && this.#s();
 		}), e.addEventListener("click", (t) => {
 			t.target === e && this.#o();
 		}), e.addEventListener("animationend", (t) => {
@@ -211,7 +213,7 @@ var d = t`
 		this.root.querySelector(".body").scrollTo(0, 0);
 	}
 	#o() {
-		this.emit("cancel", void 0, !0) && this.close();
+		this.emit("cancel", void 0, !0) ? this.close() : this.#e.style.setProperty("--drag", "0px");
 	}
 	#s() {
 		let e = this.#e;

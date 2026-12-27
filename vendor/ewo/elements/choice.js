@@ -67,6 +67,17 @@ var c = "<svg viewBox=\"0 0 12 12\" width=\"12\" height=\"12\" aria-hidden=\"tru
   .box svg { opacity: 0; }
   button[aria-checked='true'] .box svg { opacity: 1; }
   .text { min-width: 0; }
+
+  /* An option's colour. The ring is the text's own colour, so the dot shows on a chosen option too. */
+  .swatch {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--_swatch);
+    box-shadow: 0 0 0 1.5px color-mix(in srgb, currentColor 55%, transparent);
+  }
+  .swatch[hidden] { display: none; }
 `, u = class extends e {
 	static styles = [l];
 	static formAssociated = !0;
@@ -119,7 +130,8 @@ var c = "<svg viewBox=\"0 0 12 12\" width=\"12\" height=\"12\" aria-hidden=\"tru
 		return this.#t ? this.#t : Array.from(this.querySelectorAll("option"), (e) => ({
 			value: e.value,
 			label: e.textContent?.trim() ?? e.value,
-			only: e.hasAttribute("data-only")
+			only: e.hasAttribute("data-only"),
+			swatch: e.dataset.swatch
 		}));
 	}
 	set options(e) {
@@ -204,13 +216,17 @@ var c = "<svg viewBox=\"0 0 12 12\" width=\"12\" height=\"12\" aria-hidden=\"tru
 					t.className = "box", t.part.add("box"), t.innerHTML = c, e.append(t);
 				}
 				let r = document.createElement("span");
-				r.className = "text", e.append(r), this.#n.append(e);
+				r.className = "swatch", r.part.add("swatch"), e.append(r);
+				let i = document.createElement("span");
+				i.className = "text", e.append(i), this.#n.append(e);
 			}
 		}
 		let s = n ? -1 : Math.max(0, e.findIndex((e) => e.value === t[0]));
 		if (this.#n.querySelectorAll("button").forEach((r, o) => {
 			let c = t.includes(e[o].value);
-			r.querySelector(".text").textContent = e[o].label, r.setAttribute("aria-checked", String(c)), i(t, e[o].value, a) ? r.setAttribute("aria-disabled", "true") : r.removeAttribute("aria-disabled"), r.tabIndex = this.disabled ? -1 : n || o === s ? 0 : -1, r.part.toggle("selected", c);
+			r.querySelector(".text").textContent = e[o].label;
+			let l = r.querySelector(".swatch");
+			l.hidden = !e[o].swatch, l.style.setProperty("--_swatch", e[o].swatch ?? ""), r.setAttribute("aria-checked", String(c)), i(t, e[o].value, a) ? r.setAttribute("aria-disabled", "true") : r.removeAttribute("aria-disabled"), r.tabIndex = this.disabled ? -1 : n || o === s ? 0 : -1, r.part.toggle("selected", c);
 		}), this.#e.role = n ? "group" : "radiogroup", this.#e.ariaLabel = this.label || null, this.#e.ariaDisabled = this.disabled ? "true" : null, this.#e.ariaRequired = this.required ? "true" : null, n && this.getAttribute("name")) {
 			let e = new FormData();
 			for (let n of t) e.append(this.getAttribute("name"), n);
